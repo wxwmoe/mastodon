@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-MASTODON_VERSION="4.7.5"
+MASTODON_VERSION="4.7.6"
 
 # 预校验
 build_mode=${1:-}
