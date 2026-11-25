@@ -34,6 +34,23 @@ const codeElement = (text: string) => {
 };
 
 describe('code highlighting', () => {
+  it('distinguishes syntax colors on the first use of a grammar', async () => {
+    const tokens = await highlighter.highlightCode(
+      'const a = "sample"; // comment',
+      'js',
+    );
+    for (const palette of ['light', 'dark', 'light-high', 'dark-high']) {
+      const colors = ['const', '"sample"', '// comment'].map(
+        (part) =>
+          tokens?.[0]?.find((token) => token.content === part)?.htmlStyle?.[
+            `--shiki-${palette}`
+          ],
+      );
+      expect(colors).not.toContain(undefined);
+      expect(new Set(colors).size).toBe(3);
+    }
+  });
+
   it.each(['JS', 'c++', 'c#'])(
     'loads the %s language alias',
     async (language) => {

@@ -22,9 +22,9 @@ export async function highlightCode(text: string, language: string) {
       githubDarkHighContrast,
     ],
   }));
+  const firstUse = !instance.getLoadedLanguages().includes(language);
   await instance.loadLanguage(grammar);
-
-  return instance.codeToTokens(text, {
+  const options = {
     lang: language,
     themes: {
       light: 'github-light',
@@ -32,8 +32,18 @@ export async function highlightCode(text: string, language: string) {
       'light-high': 'github-light-high-contrast',
       'dark-high': 'github-dark-high-contrast',
     },
-    defaultColor: false,
+    defaultColor: false as const,
     tokenizeMaxLineLength: 2_000,
     tokenizeTimeLimit: 10,
-  }).tokens;
+  };
+  if (firstUse) {
+    // Compile the first grammar rules before the per-line budget starts.
+    const firstLine = text
+      .slice(0, 256)
+      .split(/\r\n?|\n/)
+      .find((line) => line.trim());
+    if (firstLine)
+      instance.codeToTokens(firstLine, { ...options, tokenizeTimeLimit: 30 });
+  }
+  return instance.codeToTokens(text, options).tokens;
 }
