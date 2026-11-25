@@ -33,6 +33,11 @@ html.has-modal > body.layout-multiple-columns {
   overflow: hidden;
 }
 
+.zoomable-image > :is(img, .zoomable-image__preview) {
+  border-radius: 0;
+  outline: none;
+}
+
 .wxw-reaction-chip.active,
 .wxw-announcement-reactions .reactions-bar__item.active {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text-brand), var(--color-text-primary));
