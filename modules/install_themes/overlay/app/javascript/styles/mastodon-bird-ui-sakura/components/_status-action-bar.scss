@@ -10,6 +10,47 @@
     min-width: 21px;
   }
 
+  :root & :is(.status__action-bar, .detailed-status__action-bar) .icon-button:not(:disabled, .disabled):is(:hover, :focus-visible, :active, .active) {
+    :is(.icon-reply, .icon-reply-all, .icon-mail-reply) {
+      --sakura-action-mask: var(--icon-reply);
+    }
+
+    .icon-retweet {
+      --sakura-action-mask: var(--icon-boost-active);
+    }
+
+    .icon-star {
+      --sakura-action-mask: var(--icon-heart-hover);
+    }
+
+    .icon-bookmark {
+      --sakura-action-mask: var(--icon-bookmark-status-hover);
+    }
+
+    .icon-ellipsis-h {
+      --sakura-action-mask: var(--icon-more-status-action-bar);
+      --sakura-mask-size: var(--size-icon) var(--size-icon);
+    }
+
+    &.active .icon-star {
+      --sakura-action-mask: var(--icon-heart-active-red);
+    }
+
+    &.active .icon-bookmark {
+      --sakura-action-mask: var(--icon-bookmark-active);
+    }
+
+    > svg:is(.icon-reply, .icon-reply-all, .icon-mail-reply, .icon-retweet, .icon-star, .icon-bookmark, .icon-ellipsis-h) {
+      background: currentColor;
+      mask: var(--sakura-action-mask) center / var(--sakura-mask-size, contain) no-repeat;
+
+      @media (forced-colors: active) {
+        forced-color-adjust: none;
+        background-color: ButtonText;
+      }
+    }
+  }
+
   .status__action-bar .icon-button--with-counter {
     align-items: center;
     display: inline-flex;

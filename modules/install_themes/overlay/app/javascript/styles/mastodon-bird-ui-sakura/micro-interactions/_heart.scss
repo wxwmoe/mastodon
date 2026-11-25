@@ -45,14 +45,6 @@
     background-image: var(--icon-heart-active);
   }
 
-  .detailed-status__action-bar .active:not(.activated) .icon-star,
-  .status__action-bar .active:not(.activated) .icon-star {
-    background-color: var(--color-text-favourite-highlight);
-    background-image: none;
-    -webkit-mask: var(--icon-heart-active-red) center / contain no-repeat;
-    mask: var(--icon-heart-active-red) center / contain no-repeat;
-  }
-
   .icon-button.star-icon.active,
   .notification-group--favourite .star-icon,
   .notification-favourite .star-icon {
@@ -63,14 +55,5 @@
   button.icon-button:hover .icon-star ~ span,
   button.icon-button.active .icon-star ~ span {
     color: var(--color-text-favourite-highlight);
-  }
-
-  .detailed-status__action-bar .icon-button:hover .icon-star,
-  .detailed-status button.icon-button:hover .icon-star,
-  .status button.icon-button:hover .icon-star {
-    background-color: var(--color-text-favourite-highlight);
-    background-image: none;
-    -webkit-mask: var(--icon-heart-hover) center / contain no-repeat;
-    mask: var(--icon-heart-hover) center / contain no-repeat;
   }
 }

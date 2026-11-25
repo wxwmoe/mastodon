@@ -217,22 +217,6 @@
     }
   }
 
-  // If a hover device
-  @media (hover: hover) {
-    button.icon-button:not(.active):hover .icon-retweet,
-    button.icon-button:not(.active):hover .icon-retweet ~ span {
-      color: var(--color-green);
-    }
-
-    .status button.icon-button:not(.active):hover .icon-bookmark {
-      background-image: var(--icon-bookmark-status-hover-red);
-    }
-
-    button.icon-button:not(.active):hover .icon-retweet {
-      background-image: var(--icon-boost-active) !important;
-    }
-  }
-
   // Header on mobile
   @media screen and (width <= 1174px) {
     // Hide extra border from mobile in 4.6.0-alpha.3

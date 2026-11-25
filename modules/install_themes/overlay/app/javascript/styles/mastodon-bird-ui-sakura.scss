@@ -52,6 +52,10 @@
 @media (prefers-color-scheme: light) {
   html:not([data-color-scheme]) {
     @include light.tokens;
+
+    @media (forced-colors: none) {
+      @include sakura-controls.light-controls;
+    }
   }
 
   html:not([data-color-scheme]):not([data-contrast="high"]) {

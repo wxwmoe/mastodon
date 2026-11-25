@@ -67,7 +67,7 @@ html.has-modal > body.layout-multiple-columns {
 
 @media (forced-colors: none) {
   :root[data-color-scheme='light'] .wxw-reaction-add svg {
-    filter: brightness(0.58);
+    filter: var(--wxw-reaction-icon-filter, brightness(0.58));
   }
 }
 
