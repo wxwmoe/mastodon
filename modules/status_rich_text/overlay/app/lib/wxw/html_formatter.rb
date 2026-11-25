@@ -3,7 +3,6 @@
 class Wxw::HtmlFormatter < TextFormatter
   BLOCKS = %w(p div br hr blockquote pre ul ol li dl dt dd details summary header footer hgroup h1 h2 h3 h4 h5 h6).freeze
   PROSE_ELEMENTS = (Sanitize::Config::MASTODON_STRICT[:elements] - %w(a code pre) + %w(div h1 h2 h3 h4 h5 h6)).freeze
-  ENTITY_PREFIX = /[@＠#＃:]/
   MentionEdit = Data.define(:node, :range, :original, :replacement, :source_range)
   private_constant :MentionEdit
 
@@ -195,7 +194,7 @@ class Wxw::HtmlFormatter < TextFormatter
   end
 
   def prose_entities(fragment)
-    return {} unless text.match?(ENTITY_PREFIX)
+    return {} unless text.match?(Extractor::WXW_ENTITY_PREFIX)
 
     context = +''
     nodes = []
@@ -217,14 +216,7 @@ class Wxw::HtmlFormatter < TextFormatter
   end
 
   def extract_entities(source)
-    return [] unless source.match?(ENTITY_PREFIX)
-
-    # Protocol URLs, mentions and tags cannot cross ASCII whitespace or angle brackets.
-    # Keep their delimiters and character indices while skipping prose in the URL regexp.
-    searchable = source.gsub(/[^ \t\r\n<>]+/) do |token|
-      token.match?(ENTITY_PREFIX) ? token : ' ' * token.length
-    end
-    Extractor.extract_entities_with_indices(searchable, extract_url_without_protocol: false)
+    Extractor.wxw_extract_text_entities(source)
   end
 
   def append_context(node, context, nodes, offset = 0, excluded = false)

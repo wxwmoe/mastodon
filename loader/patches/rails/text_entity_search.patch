@@ -1,0 +1,29 @@
+--- a/app/lib/extractor.rb
++++ b/app/lib/extractor.rb
+@@ -3,4 +3,5 @@
+ module Extractor
+   MAX_DOMAIN_LENGTH = 253
++  WXW_ENTITY_PREFIX = /[@＠#＃:]/
+ 
+   extend Twitter::TwitterText::Extractor
+@@ -19,4 +20,20 @@
+     entities.each(&block) if block
+     entities
++  end
++
++  def wxw_extract_text_entities(text)
++    searchable = wxw_entity_search_text(text)
++    return [] if searchable.empty?
++
++    extract_entities_with_indices(searchable, extract_url_without_protocol: false)
++  end
++
++  def wxw_entity_search_text(text)
++    return '' unless text&.match?(WXW_ENTITY_PREFIX)
++
++    # These callers require URL schemes. Preserve delimiters and original character offsets.
++    text.gsub(/[^ \t\r\n<>]+/) do |token|
++      token.match?(WXW_ENTITY_PREFIX) ? token : ' ' * token.length
++    end
+   end
+ 

@@ -1,0 +1,116 @@
+--- a/app/lib/text_formatter.rb
++++ b/app/lib/text_formatter.rb
+@@ -28,5 +28,5 @@
+ 
+   def entities
+-    @entities ||= Extractor.extract_entities_with_indices(text, extract_url_without_protocol: false)
++    @entities ||= Extractor.wxw_extract_text_entities(text)
+   end
+ 
+--- a/app/validators/status_length_validator.rb
++++ b/app/validators/status_length_validator.rb
+@@ -28,11 +28,9 @@
+   def countable_text(str)
+     return '' if str.blank?
+ 
+-    # To ensure that we only give length concessions to entities that
+-    # will be correctly parsed during formatting, we go through full
+-    # entity extraction
+-
+-    entities = Extractor.remove_overlapping_entities(Extractor.extract_urls_with_indices(str, extract_url_without_protocol: false) + Extractor.extract_mentions_or_lists_with_indices(str))
++    # Only protocol URLs receive the URL length allowance. Extra URIs are display-only.
++    entities = Wxw::EntityExtraction.for_length(str)
++    return str if entities.empty?
+ 
+     rewrite_entities(str, entities) do |entity|
+       if entity[:url]
+--- a/app/services/process_mentions_service.rb
++++ b/app/services/process_mentions_service.rb
+@@ -17,3 +17,4 @@
+     Status.transaction do
+-      scan_text!
++      scan_text! if @status.text.include?('@')
++      @status.save! if @status.persisted?
+       assign_mentions!
+@@ -63,4 +64,2 @@
+     end
+-
+-    @status.save! if @status.persisted?
+   end
+--- a/spec/lib/text_formatter_spec.rb
++++ b/spec/lib/text_formatter_spec.rb
+@@ -3,6 +3,26 @@
+ require 'rails_helper'
+ 
+ RSpec.describe TextFormatter do
++  describe '#entities' do
++    it 'preserves native display entities and their character offsets' do
++      text = "散步 🌸 café\u0301\n＃旅行 @alice@example.org <https://example.org/花> " \
++             'example.org/go/https://example.net/article gemini://example.org/notes xmpp:cat@example.org'
++      expected = Extractor.extract_entities_with_indices(text, extract_url_without_protocol: false)
++
++      expect(described_class.new(text).entities).to eq(expected)
++      expect(Extractor.extract_urls_with_indices('example.org', extract_url_without_protocol: true).pluck(:url)).to eq(['example.org'])
++    end
++
++    it 'keeps other entity types when one display extractor times out' do
++      allow(Extractor).to receive(:extract_urls_with_indices).and_raise(Regexp::TimeoutError)
++      entities = described_class.new('https://example.org/ #walk @alice').entities
++
++      expect(entities.pluck(:hashtag).compact).to eq(['walk'])
++      expect(entities.pluck(:screen_name).compact).to eq(['alice'])
++      expect(entities.pluck(:url).compact).to be_empty
++    end
++  end
++
+   describe '#to_s' do
+     subject { described_class.new(text, preloaded_accounts: preloaded_accounts).to_s }
+ 
+--- a/spec/validators/status_length_validator_spec.rb
++++ b/spec/validators/status_length_validator_spec.rb
+@@ -8,6 +8,22 @@
+   before { stub_const 'StatusLengthValidator::MAX_CHARS', 100 }
+ 
+   let(:over_limit_text) { 'a' * described_class::MAX_CHARS * 2 }
++
++  describe '#countable_text' do
++    it 'counts protocol URLs and mentions against the original text and leaves other entities literal' do
++      validator = described_class.new({})
++      text = "猫👩🏽‍💻 e\u0301　＃話題 example.org <https://example.org/道> @alice@example.net xmpp:cat@example.org"
++      expected = text.sub('https://example.org/道', 'x' * 23).sub('@alice@example.net', '@alice')
++
++      expect(validator.send(:countable_text, text)).to eq(expected)
++    end
++
++    it 'counts mentions without protocol URLs and keeps clock times and extra URIs literal' do
++      text = '14:30　猫 @alice@example.net xmpp:cat@example.org #散步'
++
++      expect(described_class.new({}).send(:countable_text, text)).to eq(text.sub('@alice@example.net', '@alice'))
++    end
++  end
+ 
+   context 'when status is remote' do
+     before { subject.update! account: Fabricate(:account, domain: 'host.example') }
+--- a/spec/services/process_mentions_service_spec.rb
++++ b/spec/services/process_mentions_service_spec.rb
+@@ -6,6 +6,20 @@
+   subject { described_class.new }
+ 
+   let(:account) { Fabricate(:account, username: 'alice') }
++
++  it 'persists the edit and silences the previous mention when the last at-sign is removed' do
++    status = Fabricate(:status, text: '@alice')
++    mention = Fabricate(:mention, status: status)
++    status.text = '今天去散步了。'
++    service = described_class.new
++    allow(service).to receive(:scan_text!).and_call_original
++
++    service.call(status)
++
++    expect(service).to_not have_received(:scan_text!)
++    expect(status.reload.text).to eq('今天去散步了。')
++    expect(mention.reload).to be_silent
++  end
+ 
+   context 'when mentions contain blocked accounts' do
+     let!(:non_blocked_account)          { Fabricate(:account) }

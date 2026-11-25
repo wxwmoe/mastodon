@@ -13,7 +13,7 @@ Mastodon patches used on wxw.moe.
 | --- | --- | --- |
 | [replace_icons](modules/replace_icons/module.conf) | 定制实例图标与 Logo 素材 | — |
 | [status_limit](modules/status_limit/module.conf) | 嘟文上限：500 → 20,000 字符 | — |
-| [status_regexp_timeout](modules/status_regexp_timeout/module.conf) | Ruby 正则超时 1 → 3 秒，并兜底超时 | — |
+| [status_text_entities](modules/status_text_entities/module.conf) | 优化纯文本显示、字数校验和提及回写，保留 3 秒正则超时与分项兜底 | — |
 | [status_reply_autosuggest](modules/status_reply_autosuggest/module.conf) | 停用编辑框空格后的提及、标签联想 | — |
 | [status_poll_limit](modules/status_poll_limit/module.conf) | 投票选项上限：4 → 16 | — |
 | [media_limits](modules/media_limits/module.conf) | 提升限制至 16 个附件、图片 99 MiB；外站接收的头像/封面 16 MiB、表情 2 MiB | — |
