@@ -4,8 +4,13 @@ const MAX_PREVIEW_SIZE = 200;
 let previewSource: HTMLImageElement | null = null;
 let previewImage: HTMLImageElement | null = null;
 let suppressClickSource: HTMLImageElement | null = null;
+let previewLifetime: AbortController | null = null;
+let hoverBoundary: Element | null = null;
 
 function clearPreview() {
+  previewLifetime?.abort();
+  previewLifetime = null;
+  hoverBoundary = null;
   previewImage?.remove();
   previewImage = null;
   previewSource = null;
@@ -15,7 +20,8 @@ function showPreview(image: HTMLImageElement, source: HTMLImageElement) {
   if (
     previewImage !== image ||
     previewSource !== source ||
-    !source.isConnected
+    !source.isConnected ||
+    !image.hidden
   ) {
     return;
   }
@@ -65,13 +71,32 @@ function showPreview(image: HTMLImageElement, source: HTMLImageElement) {
   image.style.width = `${width}px`;
   image.style.height = `${height}px`;
   image.hidden = false;
+  if (previewLifetime) {
+    source.dispatchEvent(
+      new CustomEvent('wxw:emoji-preview', {
+        bubbles: true,
+        detail: {
+          image,
+          signal: previewLifetime.signal,
+          gutter: VIEWPORT_GUTTER,
+          close: clearPreview,
+          keepHoverOn: (element: Element) => {
+            hoverBoundary = element;
+          },
+        },
+      }),
+    );
+  }
 }
 
 function getPreviewSource(target: EventTarget | null) {
   if (
     !(target instanceof HTMLImageElement) ||
     !target.classList.contains('custom-emoji') ||
-    target.closest('.emoji-mart') !== null
+    // Both web renderers use plain font-size spans for MFM x2, x3 and x4.
+    target.closest(
+      '.emoji-mart, .wxw-mfm-blur[data-revealed="false"], [data-wxw-emoji-preview="mfm"] span[style^="font-size:"]',
+    ) !== null
   ) {
     return null;
   }
@@ -99,6 +124,8 @@ function createPreview(target: HTMLImageElement) {
 
   previewSource = target;
   previewImage = image;
+  previewLifetime = new AbortController();
+  hoverBoundary = target;
 
   image.addEventListener(
     'load',
@@ -149,7 +176,10 @@ export function setupCustomEmojiPreview() {
 
       suppressClickSource = null;
       const target = getPreviewSource(event.target);
-      if (target === null) {
+      if (
+        target === null ||
+        target.closest('.wxw-mfm-blur a[href], a[href] .wxw-mfm-blur')
+      ) {
         clearPreview();
         return;
       }
@@ -183,7 +213,15 @@ export function setupCustomEmojiPreview() {
   );
 
   document.addEventListener('pointerout', (event) => {
-    if (event.pointerType !== 'touch' && event.target === previewSource) {
+    if (
+      event.pointerType !== 'touch' &&
+      event.target instanceof Node &&
+      hoverBoundary?.contains(event.target) &&
+      !(
+        event.relatedTarget instanceof Node &&
+        hoverBoundary.contains(event.relatedTarget)
+      )
+    ) {
       clearPreview();
     }
   });

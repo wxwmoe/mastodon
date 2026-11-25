@@ -1,10 +1,11 @@
-.fields-group
-  = form.input :wxw_default_post_format,
-               collection: user_settings_collection('wxw_default_post_format'),
-               selected: form.object.wxw_default_post_format,
-               include_blank: false,
-               label_method: ->(format) { I18n.t("wxw_post_format.formats.#{format}") },
-               label: t('wxw_post_format.label'),
-               hint: t('wxw_post_format.hint'),
-               required: false,
-               wrapper: :with_label
+- { wxw_default_post_format: :editor, wxw_default_api_post_format: :client }.each do |setting, scope|
+  .fields-group
+    = form.input setting,
+                 collection: user_settings_collection(setting),
+                 selected: form.object[setting],
+                 include_blank: false,
+                 label_method: ->(format) { t("wxw_post_format.formats.#{format}") },
+                 label: t("wxw_post_format.#{scope}.label"),
+                 hint: t("wxw_post_format.#{scope}.hint"),
+                 required: false,
+                 wrapper: :with_label

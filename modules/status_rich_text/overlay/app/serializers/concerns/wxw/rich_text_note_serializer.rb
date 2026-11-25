@@ -26,9 +26,13 @@ module Wxw::RichTextNoteSerializer
     wxw_misskey_content.present?
   end
 
+  def wxw_source?
+    markdown_source? || (object.local? && Wxw::PostFormat::CONTENT_TYPES['mfm'] == object.wxw_content_type)
+  end
+
   private
 
   def wxw_formatted_content
-    @wxw_formatted_content ||= status_content_format(object)
+    @wxw_formatted_content ||= status_content_format(object, federation: true)
   end
 end

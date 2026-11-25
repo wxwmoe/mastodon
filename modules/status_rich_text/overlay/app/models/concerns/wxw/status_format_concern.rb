@@ -2,9 +2,13 @@
 
 module Wxw::StatusFormatConcern
   def wxw_content_type
-    return 'text/html' unless local?
+    return 'text/html' unless wxw_source_text?
 
-    "text/#{wxw_setting(:text_type) || 'plain'}"
+    Wxw::PostFormat::CONTENT_TYPES.fetch(wxw_setting(:text_type), 'text/plain')
+  end
+
+  def wxw_source_text?
+    local? || wxw_setting(:text_type) == 'mfm'
   end
 
   # Validation and serialization may submit identical HTML to the strict
@@ -19,14 +23,12 @@ module Wxw::StatusFormatConcern
   end
 
   def wxw_content_type=(value)
-    raise ArgumentError, 'Invalid content type' unless value.nil? || %w(text/plain text/html text/markdown).include?(value)
+    raise ArgumentError, 'Invalid content type' unless value.nil? || Wxw::PostFormat::CONTENT_TYPES.value?(value)
 
-    wxw_write_setting(:text_type, value == 'text/plain' ? nil : value&.delete_prefix('text/'))
+    wxw_write_setting(:text_type, value == 'text/plain' ? nil : Wxw::PostFormat::CONTENT_TYPES.key(value))
   end
 
   def wxw_content_type_changed?
-    return false unless local?
-
     record = wxw_status_setting
     record.present? && (record.settings_in_database || {})['text_type'] != wxw_setting(:text_type)
   end

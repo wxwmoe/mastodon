@@ -1,7 +1,12 @@
 # frozen_string_literal: true
 
 class Wxw::PostFormat
-  CONTENT_TYPES = { 'plain' => 'text/plain', 'markdown' => 'text/markdown', 'html' => 'text/html' }.freeze
+  CONTENT_TYPES = {
+    'plain' => 'text/plain',
+    'mfm' => (Wxw::MisskeyMfm::MIME if defined?(Wxw::MisskeyMfm)),
+    'markdown' => 'text/markdown',
+    'html' => 'text/html',
+  }.compact.freeze
 
   MARKDOWN_OPTIONS = {
     parse: { smart: false },

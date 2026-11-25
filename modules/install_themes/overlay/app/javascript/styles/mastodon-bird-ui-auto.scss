@@ -11,3 +11,7 @@
     @include light.tokens;
   }
 }
+
+:where(.layout-single-column, .layout-multiple-columns) .wxw-mfm-search .icon-search > path {
+  display: none;
+}

@@ -47,13 +47,17 @@ RSpec.describe 'HTML statuses' do
     expect(response.parsed_body).to include(text: edited, content_type: 'text/html')
   end
 
-  it 'keeps ordinary Markdown syntax as plain text' do
+  it 'keeps API posts plain when only the web editor defaults to Markdown' do
+    user.settings['wxw_default_post_format'] = 'markdown'
+    user.save!
+
     post '/api/v1/statuses', headers: headers, params: { status: '**Bold** and *italic*' }
 
     expect(response).to have_http_status(200)
     expect(response.parsed_body[:content]).to eq '<p>**Bold** and *italic*</p>'
     status = user.account.statuses.find(response.parsed_body[:id])
     expect(status.text).to eq '**Bold** and *italic*'
+    expect(status.wxw_content_type).to eq 'text/plain'
     expect(serialized_record_json(status, ActivityPub::NoteSerializer, adapter: ActivityPub::Adapter)).to_not have_key('source')
   end
 
@@ -188,7 +192,7 @@ RSpec.describe 'HTML statuses' do
 
       expect(response).to have_http_status(200)
       status = user.account.statuses.find(response.parsed_body[:id])
-      user.settings['wxw_default_post_format'] = 'plain'
+      user.settings['wxw_default_api_post_format'] = 'plain'
       user.save!
 
       put "/api/v1/statuses/#{status.id}", headers: headers, params: { status: '', spoiler_text: warning, media_ids: [media.id], content_type: content_type }
@@ -252,7 +256,7 @@ RSpec.describe 'HTML statuses' do
 
     expect(response.parsed_body).to include(text: original, content_type: 'text/markdown')
 
-    user.settings['wxw_default_post_format'] = 'html'
+    user.settings['wxw_default_api_post_format'] = 'html'
     user.save!
     put "/api/v1/statuses/#{status.id}", headers: headers, params: { status: edited }
 
@@ -288,8 +292,8 @@ RSpec.describe 'HTML statuses' do
     expect(response.parsed_body).to include(text: edited, content_type: 'text/markdown')
   end
 
-  it 'uses the account Markdown default and retains the format even for unformatted source' do
-    user.settings['wxw_default_post_format'] = 'markdown'
+  it 'uses the client Markdown default and retains the format even for unformatted source' do
+    user.settings['wxw_default_api_post_format'] = 'markdown'
     user.save!
 
     post '/api/v1/statuses', headers: headers, params: { status: '**Bold** and *italic*' }
@@ -308,8 +312,8 @@ RSpec.describe 'HTML statuses' do
     expect(status.wxw_content_type).to eq 'text/markdown'
   end
 
-  it 'honors explicit formats over the account default through posting and editing' do
-    user.settings['wxw_default_post_format'] = 'markdown'
+  it 'honors explicit formats over the client default through posting and editing' do
+    user.settings['wxw_default_api_post_format'] = 'markdown'
     user.save!
     source = '<b>literal</b> & **plain**'
     escaped = '<p>&lt;b&gt;literal&lt;/b&gt; &amp; **plain**</p>'
@@ -360,7 +364,7 @@ RSpec.describe 'HTML statuses' do
   end
 
   it 'escapes HTML under the plain default and allows an explicit HTML override' do
-    user.settings['wxw_default_post_format'] = 'plain'
+    user.settings['wxw_default_api_post_format'] = 'plain'
     user.save!
 
     post '/api/v1/statuses', headers: headers, params: { status: '<b>literal</b>' }
@@ -387,7 +391,7 @@ RSpec.describe 'HTML statuses' do
   end
 
   it 'schedules Markdown source with its resolved format and excludes nonliteral entities when published' do
-    user.settings['wxw_default_post_format'] = 'markdown'
+    user.settings['wxw_default_api_post_format'] = 'markdown'
     user.save!
     skipped = Fabricate(:account, username: 'markdownskip')
     partial = Fabricate(:account, username: 'markdown')
@@ -399,7 +403,7 @@ RSpec.describe 'HTML statuses' do
     scheduled = ScheduledStatus.find(response.parsed_body[:id])
     expect(scheduled.params).to include('text' => source, 'content_type' => 'text/markdown')
 
-    user.settings['wxw_default_post_format'] = 'plain'
+    user.settings['wxw_default_api_post_format'] = 'plain'
     user.save!
 
     PublishScheduledStatusWorker.new.perform(scheduled.id)

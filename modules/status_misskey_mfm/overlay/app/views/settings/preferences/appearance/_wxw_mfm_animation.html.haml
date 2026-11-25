@@ -1,0 +1,8 @@
+.input.horizontal-options
+  = form.input :'web.wxw_mfm_animation',
+               as: :radio_buttons,
+               collection: user_settings_collection('web.wxw_mfm_animation'),
+               label: t('wxw_mfm.animation.label'),
+               label_method: ->(mode) { t("wxw_mfm.animation.#{mode}") },
+               required: false,
+               wrapper: :with_label

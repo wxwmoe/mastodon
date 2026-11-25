@@ -23,6 +23,7 @@ Mastodon patches used on wxw.moe.
 | [custom_emoji_packs](modules/custom_emoji_packs/module.conf) | 表情包选单、表情收藏 | 数据库前置迁移 |
 | [status_settings](modules/status_settings/module.conf) | 嘟文标记扩展，存放各类额外参数 | 数据库前置迁移 |
 | [status_highlight](modules/status_highlight/module.conf) | 富文本嘟文代码高亮 | [Shiki][7] |
+| [status_misskey_mfm](modules/status_misskey_mfm/module.conf) | 支持 MFM 嘟文、动画及联邦收发 | `status_rich_text`；[模块说明](modules/status_misskey_mfm/README.md) |
 | [status_rich_text](modules/status_rich_text/module.conf) | 支持富文本嘟文的编辑和联邦互操作 | `status_settings`；[Commonmarker][8]；数据库前置迁移 |
 | [status_remote_visibility](modules/status_remote_visibility/module.conf) | 增加外站可见性和联邦互操作 | `status_settings`；数据库前置迁移 |
 | [streaming_media_hosts](modules/streaming_media_hosts/module.conf) | 按请求来源 Host 替换 Streaming 消息中的媒体文件地址，用于镜像站 | [模块说明](modules/streaming_media_hosts/README.md) |

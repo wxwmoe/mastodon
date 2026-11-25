@@ -1,0 +1,134 @@
+--- a/app/models/status.rb
++++ b/app/models/status.rb
+@@ -36,2 +36,3 @@
+ 
++  include Wxw::MfmStatusConcern
+   include Wxw::StatusFormatConcern
+@@ -288,3 +290,3 @@
+ 
+-    fields  = [spoiler_text, text]
++    fields  = [spoiler_text, wxw_mfm_formatter&.emoji_text || text]
+     fields += preloadable_poll.options unless preloadable_poll.nil?
+--- a/app/models/status_edit.rb
++++ b/app/models/status_edit.rb
+@@ -22,2 +22,3 @@
+   include Wxw::StatusSettingsConcern
++  include Wxw::MfmStatusConcern
+   include Wxw::StatusFormatConcern
+@@ -81,3 +82,3 @@
+ 
+-    fields  = [spoiler_text, text]
++    fields  = [spoiler_text, wxw_mfm_formatter&.emoji_text || text]
+     fields += preloadable_poll.options unless preloadable_poll.nil?
+--- a/app/lib/activitypub/parser/status_parser.rb
++++ b/app/lib/activitypub/parser/status_parser.rb
+@@ -46,6 +46,10 @@
+   end
+ 
++  def wxw_content_type
++    Wxw::MisskeyMfm::MIME if wxw_mfm_text
++  end
++
+   def processed_text
+-    return text || '' unless converted_object_type?
++    return wxw_mfm_text || text || '' unless converted_object_type?
+ 
+     [
+@@ -177,4 +181,10 @@
+   private
+ 
++  def wxw_mfm_text
++    return @wxw_mfm_text if defined?(@wxw_mfm_text)
++
++    @wxw_mfm_text = Wxw::MisskeyMfm.incoming(@object) unless converted_object_type?
++  end
++
+   def quote_subpolicy(subpolicy)
+     flags = 0
+--- a/app/lib/activitypub/activity/create.rb
++++ b/app/lib/activitypub/activity/create.rb
+@@ -107,4 +107,5 @@
+       account: @account,
+       text: @status_parser.processed_text,
++      wxw_content_type: @status_parser.wxw_content_type,
+       language: @status_parser.language,
+       spoiler_text: @status_parser.processed_spoiler_text,
+--- a/app/services/fetch_link_card_service.rb
++++ b/app/services/fetch_link_card_service.rb
+@@ -19,3 +19,4 @@
+     @status       = status
+-    @original_url = original_url || parse_urls
++    @wxw_mfm = @status.wxw_mfm_formatter
++    @original_url = @wxw_mfm ? parse_urls : (original_url || parse_urls)
+ 
+@@ -79,3 +80,5 @@
+   def parse_urls
+-    urls = if @status.wxw_source_text?
++    urls = if @wxw_mfm
++             @wxw_mfm.preview_urls
++           elsif @status.wxw_source_text?
+              Wxw::HtmlFormatter.for_status(@status).urls
+--- a/app/serializers/rest/status_serializer.rb
++++ b/app/serializers/rest/status_serializer.rb
+@@ -94,3 +94,3 @@
+   def content
+-    status_content_format(object)
++    status_content_format(object, enhanced: true)
+   end
+--- a/app/serializers/rest/status_edit_serializer.rb
++++ b/app/serializers/rest/status_edit_serializer.rb
+@@ -16,4 +16,14 @@
+ 
++  attribute :source, if: :wxw_own_mfm_source?
++
++  def wxw_own_mfm_source?
++    scope&.account_id == object.status.account_id && object.local? && object.wxw_content_type == Wxw::MisskeyMfm::MIME
++  end
++
++  def source
++    { text: object.text, content_type: object.wxw_content_type }
++  end
++
+   def content
+-    status_content_format(object)
++    status_content_format(object, enhanced: true)
+   end
+--- a/app/views/settings/preferences/appearance/show.html.haml
++++ b/app/views/settings/preferences/appearance/show.html.haml
+@@ -85,4 +85,6 @@
+       = ff.input :'web.use_system_scrollbars', wrapper: :with_label, label: I18n.t('simple_form.labels.defaults.setting_system_scrollbars_ui')
+ 
++    = render 'wxw_mfm_animation', form: ff
++
+     %h2= t 'appearance.discovery'
+ 
+--- a/app/serializers/initial_state_serializer.rb
++++ b/app/serializers/initial_state_serializer.rb
+@@ -26,4 +26,5 @@
+       store[:expand_spoilers]   = object_account_user.setting_expand_spoilers
+       store[:reduce_motion]     = object_account_user.setting_reduce_motion
++      store[:wxw_mfm_animation] = object_account_user.settings['web.wxw_mfm_animation']
+       store[:disable_swiping]   = object_account_user.setting_disable_swiping
+       store[:disable_hover_cards] = object_account_user.setting_disable_hover_cards
+--- a/app/views/admin/shared/_status_content.html.haml
++++ b/app/views/admin/shared/_status_content.html.haml
+@@ -1,2 +1,3 @@
+ -# locals: (status:, is_quote: false)
++- emoji_preview = 'mfm' if status.wxw_content_type == Wxw::MisskeyMfm::MIME
+ - if status.spoiler_text.present?
+@@ -11,3 +12,3 @@
+         = prerender_custom_emojis(h(status.spoiler_text), status.emojis)
+-    .status__content><
++    .status__content{ data: { wxw_emoji_preview: emoji_preview } }><
+       = prerender_custom_emojis(status_content_format(status), status.emojis)
+@@ -15,3 +16,3 @@
+ - else
+-  .status__content><
++  .status__content{ data: { wxw_emoji_preview: emoji_preview } }><
+     = prerender_custom_emojis(status_content_format(status), status.emojis)
+--- a/app/views/filters/statuses/_status_filter.html.haml
++++ b/app/views/filters/statuses/_status_filter.html.haml
+@@ -7,2 +7,2 @@
+-    .status__content><
++    .status__content{ data: { wxw_emoji_preview: ('mfm' if status.wxw_content_type == Wxw::MisskeyMfm::MIME) } }><
+       - if status.spoiler_text.blank?

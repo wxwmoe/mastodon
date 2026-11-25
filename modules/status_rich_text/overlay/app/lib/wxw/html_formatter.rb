@@ -7,11 +7,12 @@ class Wxw::HtmlFormatter < TextFormatter
   private_constant :MentionEdit
 
   def self.for_status(status, options = {})
-    new(status.text, options.merge(content_type: status.wxw_content_type, source_status: status))
+    formatter = status.wxw_mfm_formatter(options) if status.respond_to?(:wxw_mfm_formatter)
+    formatter || new(status.text, options.merge(content_type: status.wxw_content_type, source_status: status))
   end
 
   def self.format_status(status, options = {})
-    return for_status(status, options).to_s if status.local?
+    return for_status(status, options).to_s if status.wxw_source_text?
 
     HtmlAwareFormatter.new(status.text, false, options).to_s
   end
@@ -21,9 +22,9 @@ class Wxw::HtmlFormatter < TextFormatter
   end
 
   def self.status_plain_text(status)
-    return for_status(status).plain_text if status.local?
+    return for_status(status).plain_text if status.wxw_source_text?
 
-    PlainTextFormatter.new(status.text, status.local?).to_s
+    PlainTextFormatter.new(status.text, false).to_s
   end
 
   def rich?

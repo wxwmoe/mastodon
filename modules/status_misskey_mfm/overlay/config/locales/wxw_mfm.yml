@@ -1,0 +1,65 @@
+en:
+  wxw_mfm:
+    animation:
+      label: MFM animations
+      system: Follow system
+      'on': Always play
+      'off': 'Off'
+  wxw_post_format:
+    formats:
+      mfm: Misskey MFM
+  errors:
+    messages:
+      wxw_mfm_complexity: exceeds the MFM parsing limit
+ja:
+  wxw_mfm:
+    animation:
+      label: MFM アニメーション
+      system: システム設定に従う
+      'on': 常に再生
+      'off': 'オフ'
+  wxw_post_format:
+    formats:
+      mfm: Misskey MFM
+  errors:
+    messages:
+      wxw_mfm_complexity: MFM の解析上限を超えています
+zh-CN:
+  wxw_mfm:
+    animation:
+      label: MFM 动画
+      system: 跟随系统
+      'on': 始终播放
+      'off': '关闭'
+  wxw_post_format:
+    formats:
+      mfm: Misskey MFM
+  errors:
+    messages:
+      wxw_mfm_complexity: 超出 MFM 解析上限
+zh-HK:
+  wxw_mfm:
+    animation:
+      label: MFM 動畫
+      system: 跟隨系統
+      'on': 總是播放
+      'off': '關閉'
+  wxw_post_format:
+    formats:
+      mfm: Misskey MFM
+  errors:
+    messages:
+      wxw_mfm_complexity: 超出 MFM 解析上限
+zh-TW:
+  wxw_mfm:
+    animation:
+      label: MFM 動畫
+      system: 跟隨系統
+      'on': 一律播放
+      'off': '關閉'
+  wxw_post_format:
+    formats:
+      mfm: Misskey MFM
+  errors:
+    messages:
+      wxw_mfm_complexity: 超出 MFM 解析上限

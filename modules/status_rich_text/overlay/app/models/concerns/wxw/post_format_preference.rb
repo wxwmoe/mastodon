@@ -4,6 +4,7 @@ module Wxw::PostFormatPreference
   extend ActiveSupport::Concern
 
   included do
-    setting :wxw_default_post_format, default: 'plain', in: %w(plain markdown html)
+    setting :wxw_default_post_format, default: 'plain', in: Wxw::PostFormat::CONTENT_TYPES.keys
+    setting :wxw_default_api_post_format, default: 'plain', in: Wxw::PostFormat::CONTENT_TYPES.keys
   end
 end

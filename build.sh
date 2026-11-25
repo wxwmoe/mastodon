@@ -26,6 +26,7 @@ custom_emoji_packs                                # 安装表情选单
 status_settings                                   # 安装嘟文扩展
 status_highlight                                  # 支持代码高亮
 status_rich_text                                  # 支持富文本嘟文
+status_misskey_mfm                                # 支持 MFM 嘟文
 status_remote_visibility                          # 支持外站可见性
 streaming_media_hosts                             # 替换媒体资源网址
 registration_reason_dedup                         # 拦截重复注册理由

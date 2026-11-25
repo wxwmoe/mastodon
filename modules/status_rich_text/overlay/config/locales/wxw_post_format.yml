@@ -2,8 +2,12 @@ en:
   wxw_post_format:
     status_type: Post type
     source: Source code
-    label: Posting format
-    hint: Sets the editor's initial format and the format used by API posts that do not specify one.
+    editor:
+      label: Posting format
+      hint: Initial format in the web editor.
+    client:
+      label: Client posting format
+      hint: Used when a client publishes a new post without specifying a format.
     formats:
       plain: Plain text
       markdown: Markdown
@@ -13,8 +17,12 @@ ja:
   wxw_post_format:
     status_type: 投稿形式
     source: ソースコード
-    label: 投稿形式
-    hint: エディターの初期形式と、形式を指定しない API 投稿に使う形式を設定します。
+    editor:
+      label: 投稿形式
+      hint: ウェブの投稿エディターで最初に選択される形式です。
+    client:
+      label: クライアントの投稿形式
+      hint: クライアントが形式を指定せずに新規投稿するときに使われます。
     formats:
       plain: プレーンテキスト
       markdown: Markdown
@@ -24,8 +32,12 @@ zh-CN:
   wxw_post_format:
     status_type: 嘟文类型
     source: 源代码
-    label: 发布格式
-    hint: 设置编辑器的初始格式，以及 API 发布时未指定格式所使用的格式。
+    editor:
+      label: 发布格式
+      hint: 打开网页版编辑器时默认选中的格式。
+    client:
+      label: 客户端发布格式
+      hint: 客户端通过 API 发布新嘟文时，若未指定格式，将使用此项。
     formats:
       plain: 纯文本
       markdown: Markdown
@@ -35,8 +47,12 @@ zh-HK:
   wxw_post_format:
     status_type: 帖文類型
     source: 原始碼
-    label: 發佈格式
-    hint: 設定編輯器的初始格式，以及 API 發佈時未指定格式所使用的格式。
+    editor:
+      label: 發佈格式
+      hint: 開啟網頁版編輯器時預設選取的格式。
+    client:
+      label: 用戶端發佈格式
+      hint: 用戶端透過 API 發佈新文章時，若未指定格式，將使用此項。
     formats:
       plain: 純文字
       markdown: Markdown
@@ -46,8 +62,12 @@ zh-TW:
   wxw_post_format:
     status_type: 嘟文類型
     source: 原始碼
-    label: 發佈格式
-    hint: 設定編輯器的初始格式，以及 API 發佈時未指定格式所使用的格式。
+    editor:
+      label: 發佈格式
+      hint: 開啟網頁版編輯器時預設選取的格式。
+    client:
+      label: 用戶端發佈格式
+      hint: 用戶端透過 API 發佈新嘟文時，若未指定格式，將使用此項。
     formats:
       plain: 純文字
       markdown: Markdown

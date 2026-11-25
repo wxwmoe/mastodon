@@ -12,6 +12,8 @@ import { Icon } from 'mastodon/components/icon';
 import { Popover } from 'mastodon/components/popover';
 import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
+import { postFormats } from '../util/wxw_format';
+
 const messages = defineMessages({
   label: { id: 'compose.format', defaultMessage: 'Post format' },
   plain: { id: 'compose.format.plain', defaultMessage: 'Plain text' },
@@ -36,9 +38,10 @@ export const WxwFormatSelect: React.FC = () => {
 
   const items = [
     { value: 'plain', text: intl.formatMessage(messages.plain), icon: DescriptionIcon },
-    { value: 'markdown', text: intl.formatMessage(messages.markdown), icon: MarkdownIcon },
+    { value: 'mfm', text: 'Misskey MFM', shortText: 'MFM', icon: MarkdownIcon },
+    { value: 'markdown', text: intl.formatMessage(messages.markdown), shortText: 'MD', icon: MarkdownIcon },
     { value: 'html', text: intl.formatMessage(messages.html), icon: CodeIcon },
-  ];
+  ].filter(({ value }) => postFormats[value]);
   const selectedItem = items.find((item) => item.value === value);
   const handleClose = useCallback(() => {
     setOpen(false);
@@ -117,7 +120,7 @@ export const WxwFormatSelect: React.FC = () => {
       >
         <Icon id={value} icon={selectedItem?.icon ?? DescriptionIcon} />
         <span className='dropdown-button__label'>
-          {value === 'markdown' ? 'MD' : selectedItem?.text}
+          {selectedItem?.shortText ?? selectedItem?.text}
         </span>
       </button>
 

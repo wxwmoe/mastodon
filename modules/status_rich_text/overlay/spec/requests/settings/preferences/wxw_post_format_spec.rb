@@ -7,40 +7,49 @@ RSpec.describe 'Posting format preferences' do
 
   before { sign_in user }
 
-  it 'offers plain text, Markdown, and HTML with plain text selected initially' do
+  it 'offers the available formats in editor order with plain text selected for both defaults' do
     get settings_preferences_posting_defaults_path
 
     expect(response).to have_http_status(200)
-    options = Nokogiri::HTML(response.body).css('#user_settings_attributes_wxw_default_post_format option')
-    expect(options.map { |option| option['value'] }).to eq %w(plain markdown html)
-    expect(options.find { |option| option['selected'] }['value']).to eq 'plain'
-    expect(options.first.text).to eq I18n.t('wxw_post_format.formats.plain')
+    document = Nokogiri::HTML(response.body)
+    formats = [['plain', 'Plain text'], ['markdown', 'Markdown'], ['html', 'HTML']]
+    formats.insert(1, ['mfm', 'Misskey MFM']) if defined?(Wxw::MisskeyMfm)
+    editor_id = 'user_settings_attributes_wxw_default_post_format'
+    client_id = 'user_settings_attributes_wxw_default_api_post_format'
+    [editor_id, client_id].each do |id|
+      options = document.css("##{id} option")
+      expect(options.map { |option| [option['value'], option.text] }).to eq formats
+      expect(options.find { |option| option['selected'] }['value']).to eq 'plain'
+    end
 
-    fields = Nokogiri::HTML(response.body).css('select, input').map { |field| field['id'] }
-    format_position = fields.index('user_settings_attributes_wxw_default_post_format')
-    expect(format_position).to be > fields.index('user_settings_attributes_default_language')
-    expect(format_position).to be < fields.index('user_settings_attributes_default_sensitive')
+    fields = document.css('select, input').map { |field| field['id'] }
+    expect(fields.index(editor_id)).to be > fields.index('user_settings_attributes_default_language')
+    expect(fields.index(editor_id)).to be < fields.index(client_id)
+    expect(fields.index(client_id)).to be < fields.index('user_settings_attributes_default_sensitive')
 
     presenter = InitialStatePresenter.new(current_account: user.account)
     expect(InitialStateSerializer.new(presenter).compose[:default_format]).to eq 'plain'
   end
 
-  it 'persists all three settings and restores the matching editor default' do
-    %w(plain markdown html).each do |format|
+  it 'saves the web and client choices independently and initializes the editor from its own preference' do
+    formats = Wxw::PostFormat::CONTENT_TYPES.keys
+    formats.zip(formats.rotate).each do |editor, client|
       put settings_preferences_posting_defaults_path, params: {
-        user: { settings_attributes: { wxw_default_post_format: format } },
+        user: { settings_attributes: { wxw_default_post_format: editor, wxw_default_api_post_format: client } },
       }
 
       expect(response).to redirect_to(settings_preferences_posting_defaults_path)
-      expect(user.reload.settings['wxw_default_post_format']).to eq format
+      expect(user.reload.settings['wxw_default_post_format']).to eq editor
+      expect(user.settings['wxw_default_api_post_format']).to eq client
       presenter = InitialStatePresenter.new(current_account: user.account)
-      expect(InitialStateSerializer.new(presenter).compose[:default_format]).to eq format
+      expect(InitialStateSerializer.new(presenter).compose[:default_format]).to eq editor
 
       get settings_preferences_posting_defaults_path
 
       expect(response).to have_http_status(200)
-      selected = Nokogiri::HTML(response.body).at_css('#user_settings_attributes_wxw_default_post_format option[selected]')
-      expect(selected['value']).to eq format
+      document = Nokogiri::HTML(response.body)
+      expect(document.at_css('#user_settings_attributes_wxw_default_post_format option[selected]')['value']).to eq editor
+      expect(document.at_css('#user_settings_attributes_wxw_default_api_post_format option[selected]')['value']).to eq client
     end
   end
 end

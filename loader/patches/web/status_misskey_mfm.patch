@@ -1,0 +1,109 @@
+--- a/app/javascript/mastodon/utils/html.ts
++++ b/app/javascript/mastodon/utils/html.ts
+@@ -4,2 +4,3 @@
+ 
++import { mfmBlurControl, mfmElement } from '../components/wxw_mfm';
+ import { richTextStyle } from './wxw_rich_text_html';
+@@ -65,2 +66,3 @@
+ 
++  const hasMfm = !!wrapper.content.querySelector('div.wxw-mfm-root');
+   const rootChildren: Awaited<React.ReactNode>[] = [];
+@@ -71,3 +73,3 @@
+   const {
+-    maxDepth = 10,
++    maxDepth = hasMfm ? 64 : 10,
+     allowedTags = defaultAllowedTags,
+@@ -104,3 +106,5 @@
+         if (text) {
+-          if (onText) {
++          if (hasMfm && node.parentElement?.closest('div.wxw-mfm-root :is(code, .wxw-mfm-plain)')) {
++            parent.push(text);
++          } else if (onText) {
+             parent.push(onText(text, extraArgs));
+@@ -177,3 +181,4 @@
+         // If onElement is provided, use it to create the element.
+-        if (onElement) {
++        if (hasMfm) element = mfmElement(node, props, children);
++        if (onElement && element === undefined) {
+           const component = onElement(node, props, children, extraArgs);
+@@ -195,3 +200,3 @@
+         // Push the element to the parent.
+-        parent.push(element);
++        parent.push(hasMfm ? mfmBlurControl(node, props, children, element) : element);
+ 
+--- a/app/javascript/mastodon/features/compose/components/compose_form.jsx
++++ b/app/javascript/mastodon/features/compose/components/compose_form.jsx
+@@ -41,2 +41,3 @@
+   markdownPlaceholder: { id: 'compose_form.markdown_placeholder', defaultMessage: 'Write your post in Markdown.' },
++  mfmPlaceholder: { id: 'compose_form.mfm_placeholder', defaultMessage: 'Write your post in MFM.' },
+   htmlPlaceholder: { id: 'compose_form.html_placeholder', defaultMessage: 'Write your post in HTML.' },
+@@ -306,3 +307,3 @@
+             ref={this.textareaRef}
+-            placeholder={intl.formatMessage(this.props.format === 'markdown' ? messages.markdownPlaceholder : this.props.format === 'html' ? messages.htmlPlaceholder : messages.placeholder)}
++            placeholder={intl.formatMessage(this.props.format === 'markdown' ? messages.markdownPlaceholder : this.props.format === 'html' ? messages.htmlPlaceholder : this.props.format === 'mfm' ? messages.mfmPlaceholder : messages.placeholder)}
+             disabled={isSubmitting}
+--- a/app/javascript/mastodon/initial_state.ts
++++ b/app/javascript/mastodon/initial_state.ts
+@@ -29,4 +29,5 @@
+   registrations_open: boolean;
+   reduce_motion: boolean;
++  wxw_mfm_animation?: 'system' | 'on' | 'off';
+   repository: string;
+   search_enabled: boolean;
+--- a/app/javascript/mastodon/components/hover_card_controller.tsx
++++ b/app/javascript/mastodon/components/hover_card_controller.tsx
+@@ -11,4 +11,5 @@
+ const enterDelay = 750;
+ const leaveDelay = 150;
++const concealedMfmBlur = '.wxw-mfm-blur[data-revealed="false"]';
+ // Only open the card if the mouse was moved within this time,
+ // to avoid triggering the card without intentional mouse movement
+@@ -50,4 +51,11 @@
+ 
+     const open = (target: HTMLElement) => {
++      if (
++        target.closest(concealedMfmBlur) ||
++        target.querySelector(`${concealedMfmBlur}:hover`)
++      ) {
++        return;
++      }
++
+       target.setAttribute('aria-describedby', 'hover-card');
+       setOpen(true);
+@@ -77,4 +85,10 @@
+         close();
+         return;
++      }
++
++      if (currentAnchor && target.matches(concealedMfmBlur)) {
++        // Keep tracking the visible part of the same link.
++        currentAnchor.removeAttribute('aria-describedby');
++        setOpen(false);
+       }
+ 
+--- a/app/javascript/mastodon/features/ui/components/hashtag_menu_controller.tsx
++++ b/app/javascript/mastodon/features/ui/components/hashtag_menu_controller.tsx
+@@ -60,11 +60,19 @@
+   useEffect(() => {
+     const handleClick = (e: MouseEvent) => {
+-      const targetElement = (e.target as HTMLElement).closest('a');
+-
+-      if (e.button !== 0 || e.ctrlKey || e.metaKey) {
++      const { target } = e;
++      if (
++        !(target instanceof Element) ||
++        e.button !== 0 ||
++        e.ctrlKey ||
++        e.metaKey
++      ) {
+         return;
+       }
+ 
+-      if (!isHashtagLink(targetElement)) {
++      const targetElement = target.closest('a');
++      if (
++        !isHashtagLink(targetElement) ||
++        target.closest('.wxw-mfm-blur[data-revealed="false"]')
++      ) {
+         return;
+       }

@@ -3,6 +3,10 @@
 @use 'mastodon-bird-ui-sakura/variables/sakura-light' as light;
 @use 'sakura-controls';
 
+:where(.layout-single-column, .layout-multiple-columns) .wxw-mfm-search .icon-search > path {
+  display: none;
+}
+
 .poll__option:not(.dialog-option):not(.disabled):not(:has(> input:disabled)) > .poll__input:not(.disabled) {
   border: 1px solid var(--color-border-brand);
   background: var(--color-bg-primary);

@@ -10,7 +10,7 @@ module Wxw::StatusFormatParams
       content_type = if params.key?(:content_type)
                        params.permit(:content_type)[:content_type]
                      else
-                       Wxw::PostFormat::CONTENT_TYPES[current_user.settings['wxw_default_post_format']]
+                       Wxw::PostFormat::CONTENT_TYPES.fetch(current_user.settings['wxw_default_api_post_format'], 'text/plain')
                      end
       raise Mastodon::ValidationError, 'Invalid post format' unless Wxw::PostFormat::CONTENT_TYPES.value?(content_type)
 

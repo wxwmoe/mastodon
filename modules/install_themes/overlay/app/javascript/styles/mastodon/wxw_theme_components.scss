@@ -32,3 +32,20 @@ html.has-modal > body.layout-multiple-columns {
 .media-modal__closer > .zoomable-image {
   overflow: hidden;
 }
+
+:root .status__content .wxw-mfm-root {
+  --rich-text-text-color: color-mix(in srgb, var(--color-text-brand), var(--color-text-primary));
+  --rich-text-container-color: var(--color-bg-secondary);
+
+  a:any-link {
+    text-decoration: underline;
+  }
+}
+
+:root[data-contrast='high'] .status__content .wxw-mfm-root small {
+  opacity: 0.87;
+}
+
+:root[data-color-scheme='light'][data-contrast='high'] .status__content .wxw-mfm-root .wxw-code-highlight > span {
+  color: color-mix(in srgb, var(--shiki-light-high), #000 5%);
+}

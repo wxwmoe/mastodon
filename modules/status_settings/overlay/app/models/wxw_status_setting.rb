@@ -2,6 +2,7 @@
 
 class WxwStatusSetting < ApplicationRecord
   class_attribute :supported_setting_keys, instance_writer: false, default: []
+  class_attribute :allowed_remote_settings, instance_writer: false, default: []
 
   include Wxw::StatusSettingFields
 
@@ -9,7 +10,7 @@ class WxwStatusSetting < ApplicationRecord
   belongs_to :status_edit, inverse_of: :wxw_status_setting, optional: true
 
   validate :supported_settings
-  validate :local_owner
+  validate :supported_owner
 
   private
 
@@ -21,8 +22,8 @@ class WxwStatusSetting < ApplicationRecord
     errors.add(:settings, :invalid) unless valid
   end
 
-  def local_owner
+  def supported_owner
     errors.add(:base, :invalid) unless status.present? ^ status_edit.present?
-    errors.add(:base, :invalid) unless (status || status_edit)&.local?
+    errors.add(:base, :invalid) unless (status || status_edit)&.local? || allowed_remote_settings.include?(settings)
   end
 end
