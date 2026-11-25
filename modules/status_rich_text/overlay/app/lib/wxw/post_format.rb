@@ -23,17 +23,23 @@ class Wxw::PostFormat
   MARKDOWN_PLUGINS = { syntax_highlighter: nil }.freeze
 
   class << self
-    def render(text, content_type)
+    def render(text, content_type, status = nil)
       return '' if text.blank?
 
-      normalize_whitespace(Sanitize.fragment(raw_html(text, content_type), Sanitize::Config::MASTODON_STRICT))
+      normalize_whitespace(sanitize(raw_html(text, content_type), status))
     rescue ArgumentError
       # Nokogiri rejects excessively deep HTML; display that input literally.
       ERB::Util.h(text)
     end
 
-    def raw_html(text, content_type)
-      content_type == 'text/markdown' ? markdown(text) : text
+    def sanitize(html, status = nil)
+      return status.wxw_sanitize_html(html) if status
+
+      Sanitize.fragment(html, Sanitize::Config::MASTODON_STRICT)
+    end
+
+    def raw_html(text, content_type, &block)
+      content_type == 'text/markdown' ? markdown(text, &block) : text
     end
 
     def normalize_whitespace(html)
@@ -98,14 +104,17 @@ class Wxw::PostFormat
       end
 
       document = Commonmarker.parse(source, options: MARKDOWN_OPTIONS)
+      has_image = false
       document.walk do |node|
         next unless node.type == :image
 
+        has_image = true
         # CommonMark source positions omit multiline image titles; serialize the
         # image itself so its label, destination, and title remain visible.
         literal = node.to_commonmark(options: MARKDOWN_OPTIONS, plugins: MARKDOWN_PLUGINS).delete_suffix("\n")
         node.replace(Commonmarker::Node.new(:text, content: literal))
       end
+      yield(document, source, placeholders) if block_given? && !has_image
       html = document.to_html(options: MARKDOWN_OPTIONS, plugins: MARKDOWN_PLUGINS)
       html.gsub!(Regexp.union(placeholders.values), placeholders.invert)
       html

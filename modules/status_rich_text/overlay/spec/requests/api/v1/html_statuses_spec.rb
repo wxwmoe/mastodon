@@ -127,6 +127,7 @@ RSpec.describe 'HTML statuses' do
 
       expect(response).to have_http_status(200)
       expect(status.reload.text).to eq "#{normalized} updated"
+      expect(status.edits.ordered.pluck(:text)).to eq [normalized, "#{normalized} updated"] unless format == 'plain'
 
       get "/api/v1/statuses/#{status.id}/source", headers: headers
 

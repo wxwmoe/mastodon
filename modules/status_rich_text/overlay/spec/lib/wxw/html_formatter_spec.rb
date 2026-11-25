@@ -278,6 +278,24 @@ RSpec.describe Wxw::HtmlFormatter do
     end
   end
 
+  it 'reuses strictly cleaned Markdown only for identical HTML on the same status' do
+    status = Fabricate.build(:status, account: account, text: '**猫** `tea`')
+    status.wxw_content_type = 'text/markdown'
+    allow(Sanitize).to receive(:fragment).and_call_original
+
+    expect(described_class.for_status(status).plain_text).to eq '猫 tea'
+    expect(described_class.format_status(status)).to eq '<p><strong>猫</strong> <code>tea</code></p>'
+    expect(Sanitize).to have_received(:fragment).with(anything, Sanitize::Config::MASTODON_STRICT).once
+
+    status.text = '**@alice**'
+    known = described_class.format_status(status, preloaded_accounts: [account])
+    unknown = described_class.format_status(status, preloaded_accounts: [])
+    expect(Nokogiri::HTML5.fragment(known).at_css('a.mention').text).to eq '@alice'
+    expect(unknown).to eq '<p><strong>@alice</strong></p>'
+    status.wxw_content_type = 'text/html'
+    expect(described_class.format_status(status, preloaded_accounts: [])).to eq '**@alice**'
+  end
+
   it 'rewrites mention accounts only in prose while retaining rich markup' do
     ['@alice', '<p>@alice</p><code>@alice</code><a href="https://example.com/@alice">@alice</a>'].each do |source|
       accounts = []
@@ -329,6 +347,86 @@ RSpec.describe Wxw::HtmlFormatter do
     expect(accounts).to eq ['alice']
     expect(result).to eq "`@alice`\n\n**@bob** &#64;alice [@alice](https://example.com/)"
     expect(Nokogiri::HTML5.fragment(format(source, content_type: 'text/markdown')).css('a.mention')).to have_attributes(size: 1)
+  end
+
+  it 'batches HTML mentions without touching repeated aliases in markup or literal text' do
+    row = %(<P title='@alice'>猫🍵 <b>@alice</b> @ALICE <code>@alice</code> <a href="https://example.org/@alice">@alice</a> &#64;alice</P><!-- @alice -->)
+    source = ([row] * 12).join("\r\n")
+    formatter = formatter_for(source)
+    allow(formatter).to receive(:parse_document).and_call_original
+    calls = []
+
+    result = formatter.rewrite_mentions do |_match, acct|
+      calls << acct
+      "@user_#{calls.size}@remote.example"
+    end
+
+    expected = Array.new(12) do |i|
+      first = (2 * i) + 1
+      row.sub('>@alice</b> @ALICE', ">@user_#{first}@remote.example</b> @user_#{first + 1}@remote.example")
+    end.join("\r\n")
+    expect(result).to eq expected
+    expect(calls).to eq %w(alice ALICE) * 12
+    expect(formatter).to have_received(:parse_document).exactly(3).times
+  end
+
+  it 'batches repeated Markdown mention edits in source order across multibyte text' do
+    line = '> 🍵 :tea_pot: **@old_name** `@old_name` [@old_name](https://example.org/a_b)'
+    source = Array.new(12, line).join("\r\n\r\n")
+    expected = (1..12).map { |i| line.sub('**@old_name**', "**@user_#{i}**") }.join("\r\n\r\n")
+    calls = []
+    allow(Commonmarker).to receive(:parse).and_call_original
+
+    result = formatter_for(source, content_type: 'text/markdown').rewrite_mentions do |match, acct|
+      calls << [match, acct]
+      "@user_#{calls.size}"
+    end
+
+    expect(result).to eq expected
+    expect(calls).to eq Array.new(12, %w(@old_name old_name))
+    expect(Commonmarker).to have_received(:parse).at_most(3).times
+  end
+
+  it 'resolves each mention once when Markdown source positions are ambiguous' do
+    source = "![猫](https://example.org/a 'line one\nline two') \\@alice and &#64;alice and @alice @alice"
+    formatter = formatter_for(source, content_type: 'text/markdown')
+    formatter.entity_text
+    calls = []
+    result = formatter.rewrite_mentions do |_match, acct|
+      calls << acct
+      "@user_#{calls.size}"
+    end
+
+    expect(calls).to eq %w(alice alice)
+    expect(result).to eq source.sub('and @alice @alice', 'and @user_1 @user_2')
+  end
+
+  it 'skips Markdown parsing when the source contains no literal mention prefix' do
+    source = '🍵 **&#64;alice** &commat;bob ＠carol #topic'
+    allow(Commonmarker).to receive(:parse).and_call_original
+
+    expect { |callback| formatter_for(source, content_type: 'text/markdown').rewrite_mentions(&callback) }.to_not yield_control
+    expect(Commonmarker).to_not have_received(:parse)
+  end
+
+  it 'falls back per occurrence when a canonical username changes Markdown emphasis' do
+    formatter = formatter_for('_@alice_ @alice', content_type: 'text/markdown')
+    calls = []
+    result = formatter.rewrite_mentions do |_match, acct|
+      calls << acct
+      '@new_'
+    end
+
+    expect(calls).to eq %w(alice alice)
+    expect(result).to eq '_@alice_ @new_'
+  end
+
+  it 'preserves Mastodon entity boundaries and character indices in rich-text prose' do
+    text = "猫🍵 没有标记 <@user> x#ignored　＃話題\r\nhttps://example.org/猫_(道)?q=茶 " \
+           "example.org\tgemini://example.org/a <xmpp:cat@example.org> magnet:?xt=urn:btih:0123"
+    native = Extractor.extract_entities_with_indices(text, extract_url_without_protocol: false)
+
+    expect(formatter_for(text).send(:extract_entities, text)).to eq native
   end
 
   it 'recognizes complete underscore emphasis without confusing bare underscore usernames' do

@@ -7,6 +7,17 @@ module Wxw::StatusFormatConcern
     "text/#{wxw_setting(:text_type) || 'plain'}"
   end
 
+  # Validation and serialization may submit identical HTML to the strict
+  # sanitizer. Entity and quote markup can differ even for the same source.
+  def wxw_sanitize_html(html)
+    cached = @wxw_sanitized_html
+    return cached.last if cached && cached.first == html
+
+    result = Wxw::PostFormat.sanitize(html).freeze
+    @wxw_sanitized_html = [html.dup.freeze, result]
+    result
+  end
+
   def wxw_content_type=(value)
     raise ArgumentError, 'Invalid content type' unless value.nil? || %w(text/plain text/html text/markdown).include?(value)
 
