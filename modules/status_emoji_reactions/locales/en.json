@@ -1,0 +1,18 @@
+{
+  "wxw_reactions.skin_tone": "Skin tone",
+  "wxw_reactions.skin_tone_name": "{tone, select, 1 {Default} 2 {Light} 3 {Medium-light} 4 {Medium} 5 {Medium-dark} other {Dark}}",
+  "wxw_reactions.tray": "Emoji palette",
+  "wxw_reactions.add": "Add a reaction",
+  "wxw_reactions.change": "Change reaction",
+  "wxw_reactions.edit": "Edit emoji palette",
+  "wxw_reactions.accounts": "People who reacted",
+  "wxw_reactions.more": "Load more",
+  "wxw_reactions.more_types": "More!",
+  "wxw_reactions.respond": "React with {emoji}",
+  "wxw_reactions.confirm_remove": "Remove your reaction?",
+  "wxw_reactions.confirm_remove_button": "Remove",
+  "wxw_reactions.confirm_change": "Change your reaction?",
+  "wxw_reactions.confirm_change_button": "Change",
+  "wxw_reactions.notification": "{name} reacted to your {private, select, yes {private mention} other {post}} with {emoji}",
+  "wxw_reactions.notification_group": "{name} and <a>{count, plural, one {# other} other {# others}}</a> {mixed, select, yes {liked or reacted to} other {reacted to}} your {private, select, yes {private mention} other {post}}"
+}

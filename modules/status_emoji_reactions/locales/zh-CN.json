@@ -1,0 +1,18 @@
+{
+  "wxw_reactions.skin_tone": "肤色",
+  "wxw_reactions.skin_tone_name": "{tone, select, 1 {默认} 2 {浅肤色} 3 {中浅肤色} 4 {中等肤色} 5 {中深肤色} other {深肤色}}",
+  "wxw_reactions.tray": "表情符号托盘",
+  "wxw_reactions.add": "添加回应",
+  "wxw_reactions.change": "更换回应",
+  "wxw_reactions.edit": "编辑表情符号托盘",
+  "wxw_reactions.accounts": "使用此回应的用户",
+  "wxw_reactions.more": "加载更多",
+  "wxw_reactions.more_types": "更多！",
+  "wxw_reactions.respond": "用 {emoji} 回应",
+  "wxw_reactions.confirm_remove": "要取消回应吗？",
+  "wxw_reactions.confirm_remove_button": "撤回",
+  "wxw_reactions.confirm_change": "要更改回应吗？",
+  "wxw_reactions.confirm_change_button": "更改",
+  "wxw_reactions.notification": "{name} 用 {emoji} 回应了你的{private, select, yes {私信} other {嘟文}}",
+  "wxw_reactions.notification_group": "{name} 和<a>其他 {count} 人</a>{mixed, select, yes {喜欢或回应了} other {回应了}}你的{private, select, yes {私信} other {嘟文}}"
+}

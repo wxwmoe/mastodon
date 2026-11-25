@@ -33,6 +33,48 @@ html.has-modal > body.layout-multiple-columns {
   overflow: hidden;
 }
 
+.wxw-reaction-chip.active,
+.wxw-announcement-reactions .reactions-bar__item.active {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text-brand), var(--color-text-primary));
+}
+
+:root[data-contrast='high'] :is(.wxw-reaction-chip.active, .wxw-announcement-reactions .reactions-bar__item.active) {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: -2px;
+}
+
+:root .reactions-bar.wxw-announcement-reactions {
+  .reactions-bar__item.active {
+    background: var(--color-bg-brand-softest);
+  }
+
+  .reactions-bar__item .reactions-bar__item__count {
+    color: var(--color-text-primary);
+
+    .animated-number {
+      color: inherit;
+    }
+  }
+
+  .wxw-reaction-add {
+    color: var(--color-text-secondary);
+  }
+}
+
+:root .wxw-reaction-add.active .icon-button__counter .animated-number > span {
+  color: color-mix(in srgb, var(--color-text-brand), var(--color-text-primary));
+}
+
+@media (forced-colors: none) {
+  :root[data-color-scheme='light'] .wxw-reaction-add svg {
+    filter: brightness(0.58);
+  }
+}
+
+:root .emoji-picker-dropdown__with-header .emoji-mart .emoji-mart-search input::placeholder {
+  color: color-mix(in srgb, var(--color-text-secondary), var(--color-text-primary));
+}
+
 :root .status__content .wxw-mfm-root {
   --rich-text-text-color: color-mix(in srgb, var(--color-text-brand), var(--color-text-primary));
   --rich-text-container-color: var(--color-bg-secondary);

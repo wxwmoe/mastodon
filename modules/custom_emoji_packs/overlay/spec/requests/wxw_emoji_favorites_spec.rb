@@ -20,6 +20,15 @@ RSpec.describe 'Personal emoji packs' do
       uncollected
     end
 
+    it 'keeps the native reaction palette out of the compose picker' do
+      tray = Wxw::EmojiPack.create!(user: user, name: 'Palette', reaction_tray: true)
+      tray.add_tray_members!(['🍮'])
+      expect(Wxw::EmojiPack.selection_for(user)).not_to include(tray)
+      get api_v1_custom_emojis_path, headers: headers
+      expect(response.parsed_body.pluck('shortcode')).to contain_exactly(emoji.shortcode, uncollected.shortcode)
+      expect(response.parsed_body.pluck('category')).to contain_exactly('1. Alpha', '2. Site')
+    end
+
     it 'orders groups by number and emojis by shortcode, emitting each emoji once and omitting empty packs' do
       first_pack.favorites.create!(custom_emoji: Fabricate(:custom_emoji, category: category, shortcode: 'apple'))
       Fabricate(:custom_emoji, category: category, shortcode: 'zebra')
@@ -454,6 +463,23 @@ RSpec.describe 'Personal emoji packs' do
       expect(frame.css('img')).to be_empty
       expect(frame.at_css('svg.material-mood')).to be_present
       expect(first_pack.favorites.pluck(:custom_emoji_id)).to eq([emoji.id])
+    end
+
+    it 'accepts Unicode only in the palette and rejects an entire mixed submission to a regular pack' do
+      emoji
+      params = { target_pack_id: first_pack.id, operation: 'add' }
+      post apply_settings_preferences_emoji_favorites_path, params: params.merge(shortcodes: ':shared: 🍮 missing_code')
+      expect(response).to have_http_status(422)
+      expect(first_pack.favorites).to be_empty
+      post apply_settings_preferences_emoji_favorites_path, params: params.merge(shortcodes: ':shared: 🍮👍🏽')
+      expect(response).to have_http_status(422)
+      expect(first_pack.favorites.reload).to be_empty
+      tray = Wxw::EmojiPack.create!(user: user, name: 'Palette', reaction_tray: true)
+      post apply_settings_preferences_emoji_favorites_path, params: params.merge(target_pack_id: tray.id, shortcodes: '🍮 :shared:')
+      post apply_settings_preferences_emoji_favorites_path, params: params.merge(target_pack_id: second_pack.id, shortcodes: '🍮')
+      expect(tray.reload.ordered_tray_keys).to eq(['🍮', emoji.id])
+      expect(response).to have_http_status(422)
+      expect(second_pack.favorites.reload).to be_empty
     end
 
     it 'renders selection errors without adding members for empty input or any unknown manual shortcode' do

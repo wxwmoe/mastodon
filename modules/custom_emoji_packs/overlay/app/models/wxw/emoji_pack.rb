@@ -15,6 +15,7 @@ class Wxw::EmojiPack < ApplicationRecord
   belongs_to :custom_emoji_category, optional: true
   belongs_to :featured_emoji, class_name: 'CustomEmoji', optional: true
   has_many :favorites, class_name: 'Wxw::EmojiFavorite', foreign_key: :pack_id, inverse_of: :pack, dependent: :delete_all
+  has_many :tray_members, class_name: 'Wxw::EmojiReaction', foreign_key: :pack_id, inverse_of: :pack, dependent: :delete_all
   has_many :custom_emojis, through: :favorites
   accepts_nested_attributes_for :custom_emoji_category, update_only: true
   validates :custom_emoji_category_id, uniqueness: true, allow_nil: true
@@ -23,7 +24,7 @@ class Wxw::EmojiPack < ApplicationRecord
   validates :custom_emoji_category_id, :section_id, absence: true, if: :favorite?
   validates :translations, absence: true, if: :favorite?
   before_validation :assign_featured_shortcode
-  after_create :add_to_user_selection, if: :favorite?
+  after_create :add_to_user_selection, if: -> { favorite? && !reaction_tray? }
   after_destroy :remove_from_user_selection, if: :favorite?
   attr_writer :featured_shortcode
 
@@ -31,6 +32,20 @@ class Wxw::EmojiPack < ApplicationRecord
   scope :favorites, -> { where.not(user_id: nil) }
   scope :for_user, ->(user) { where(user_id: [nil, user&.id]) }
   scope :ordered, -> { includes(:translations).order(:position, :id) }
+
+  def ordered_tray_keys
+    tray_members.in_display_order.pluck(:custom_emoji_id, :name).map { |id, name| id || name }
+  end
+
+  def add_tray_members!(members)
+    # The editor locks the pack. A newly created tray is private to its transaction.
+    last_position = tray_members.maximum(:position).to_i
+    rows = members.map.with_index(1) do |member, index|
+      custom = member.is_a?(Integer)
+      { custom_emoji_id: custom ? member : nil, name: custom ? nil : member, position: last_position + index }
+    end
+    tray_members.insert_all(rows)
+  end
 
   def favorite?
     user_id.present? || user.present?
@@ -95,7 +110,7 @@ class Wxw::EmojiPack < ApplicationRecord
     end
 
     def default_selection(user = nil)
-      favorites_for(user) + public_packs.ordered.where(default_enabled: true).to_a
+      favorites_for(user).reject(&:reaction_tray?) + public_packs.ordered.where(default_enabled: true).to_a
     end
 
     def favorites_for(user)
@@ -130,7 +145,7 @@ class Wxw::EmojiPack < ApplicationRecord
     # nil selects defaults; [] selects none.
     def selection_for(user)
       ids = picked_ids(user)
-      selection = ids.nil? ? default_selection(user) : ordered_by_ids(ids, user: user)
+      selection = ids.nil? ? default_selection(user) : ordered_by_ids(ids, user: user).reject(&:reaction_tray?)
       order = order_ids(user)
       return selection unless order
 

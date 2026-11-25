@@ -1,0 +1,15 @@
+# frozen_string_literal: true
+
+module Wxw::ReactionPreferences
+  extend ActiveSupport::Concern
+
+  included do
+    namespace :web do
+      setting :wxw_reaction_order, default: 'auto', in: %w(auto arrival count available)
+    end
+  end
+
+  def wxw_reaction_order
+    as_json.fetch(:'web.wxw_reaction_order') { as_json[:'web.wxw_available_reactions_first'] ? 'available' : 'auto' }
+  end
+end

@@ -16,12 +16,21 @@
  
  /**
   * Declares the result type for accountFromToken / accountFromRequest.
-@@ -677,7 +679,7 @@ const startServer = async () => {
+@@ -952,7 +952,7 @@
  
-       log.debug({ event, payload }, `Transmitting ${event} to ${req.accountId}`);
- 
--      output(event, encodedPayload);
-+      output(event, rewriteMediaHost(encodedPayload, req.headers.host));
+     return (event, payload) => {
+       res.write(`event: ${event}\n`);
+-      res.write(`data: ${payload}\n\n`);
++      res.write(`data: ${rewriteMediaHost(payload, req.headers.host)}\n\n`);
      };
+   };
  
-     // The listener used to process each message off the redis subscription,
+@@ -986,7 +986,7 @@
+       return;
+     }
+ 
+-    const message = JSON.stringify({ stream: streamName, event, payload });
++    const message = JSON.stringify({ stream: streamName, event, payload: rewriteMediaHost(payload, req.headers.host) });
+ 
+     ws.send(message, (/** @type {Error|undefined} */ err) => {
+       if (err) {

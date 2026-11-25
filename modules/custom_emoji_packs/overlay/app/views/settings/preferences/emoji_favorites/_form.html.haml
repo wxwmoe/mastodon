@@ -5,6 +5,8 @@
     = hidden_field_tag :return_to_choose, '1'
     = hidden_field_tag :operation, params[:operation].to_s
     = hidden_field_tag :shortcodes, params[:shortcodes].to_s
+    - Array(params[:native]).grep(String).each do |native|
+      = hidden_field_tag 'native[]', native, id: nil
     - @emoji_ids.each do |id|
       = hidden_field_tag 'emoji_ids[]', id, id: nil
 
@@ -16,6 +18,12 @@
     = form.input :featured_shortcode,
                  required: false,
                  wrapper: :with_block_label
+
+  - if @pack.reaction_tray?
+    .fields-group
+      = label_tag :tray_members, t('wxw_emoji.favorites.shortcodes')
+      = text_area_tag :tray_members, @tray_input || Wxw::EmojiMembers.identifiers(@pack.ordered_tray_keys).join(' '), rows: 4, class: 'text'
+      %p.hint= t('wxw_emoji.favorites.tray_hint')
 
   .actions
     = form.button :button, t('generic.save_changes'), type: :submit

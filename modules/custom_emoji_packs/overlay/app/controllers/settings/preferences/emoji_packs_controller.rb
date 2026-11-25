@@ -19,6 +19,7 @@ class Settings::Preferences::EmojiPacksController < Settings::Preferences::BaseC
       @emojis = @emojis.where(category_id: category_ids).or(@emojis.where(id: favorite_ids))
     elsif @selected_pack_id.present?
       @pack = @packs.find { |pack| pack.id == pack_id }
+      return redirect_to edit_settings_preferences_emoji_favorite_path(@pack) if @pack&.reaction_tray?
       @emojis = if @pack&.favorite?
                   @pack.custom_emojis
                 elsif @pack
@@ -60,7 +61,7 @@ class Settings::Preferences::EmojiPacksController < Settings::Preferences::BaseC
   private
 
   def set_packs
-    all_packs = ::Wxw::EmojiPack.management_packs(current_user)
+    all_packs = ::Wxw::EmojiPack.management_packs(current_user).reject(&:reaction_tray?)
     @management_order = all_packs.map(&:id)
     @default_picks = all_packs.filter_map { |pack| pack.id if pack.favorite? || pack.default_enabled? }
     @saved_picks = ::Wxw::EmojiPack.picked_ids(current_user)

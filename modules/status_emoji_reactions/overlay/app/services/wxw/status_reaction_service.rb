@@ -1,0 +1,198 @@
+# frozen_string_literal: true
+
+class Wxw::StatusReactionService < BaseService
+  include Authorization
+  include Payloadable
+
+  def set(account, status, value = nil)
+    status = status.proper
+    authorize_with account, status, :favourite?
+    account.with_lock('FOR NO KEY UPDATE') do
+      favourite = Favourite.find_by(account: account, status: status)
+      return favourite if favourite && value.nil? # Standard Mastodon favourite is idempotent.
+
+      name, emoji = resolve_local(value, status) if value
+      previous = favourite&.wxw_status_reaction
+      return favourite if favourite && (previous&.key || Wxw::StatusReaction::HEART) == (name || Wxw::StatusReaction::HEART)
+
+      previous_key = previous&.key
+      previous_emoji_id = previous&.custom_emoji_id
+      delivery_keys = []
+      if favourite
+        favourite.wxw_reaction_replaced = true
+        delivery_keys.concat(deliver(favourite, previous, undo: true))
+        favourite.destroy!
+      end
+
+      favourite = create_favourite(account, status)
+      reaction = Wxw::StatusReaction.new(favourite: favourite, account: account, name: name, custom_emoji: emoji, inboxes: recipients(account, status),
+                                         previous_key: previous_key, previous_emoji_id: previous_emoji_id)
+      reaction.payload = like_payload(favourite, reaction)
+      reaction.activity_uri = reaction.payload.fetch('id')
+      reaction.save!
+      delivery_keys.concat(deliver(favourite, reaction))
+      Wxw::ReactionDelivery.wake_after_commit(delivery_keys)
+      favourite
+    end
+  end
+
+  def remove(account, status, expected: nil, expected_key: nil)
+    account.with_lock('FOR NO KEY UPDATE') do
+      favourite = Favourite.find_by(account: account, status: status.proper)
+      return unless favourite
+      reaction = favourite.wxw_status_reaction
+      return if expected && expected != [favourite.id.to_s, reaction&.activity_uri]
+      return if expected_key && expected_key != (reaction&.name || Wxw::StatusReaction::HEART)
+      Wxw::ReactionDelivery.wake_after_commit(deliver(favourite, reaction, undo: true))
+      favourite.destroy!
+      favourite
+    end
+  end
+
+  def receive(account, status, uri, value, tags)
+    status = status.proper
+    return unless StatusPolicy.new(account, status).favourite? && federatable?(status)
+    return if status.try(:wxw_remote_visibility).present? && !StatusPolicy.new(account, status, federation: true).favourite?
+    return if Wxw::StatusReaction.exists?(account: account, activity_uri: uri)
+
+    name, emoji = resolve_remote(account, value, tags)
+    account.with_lock('FOR NO KEY UPDATE') do
+      return if Wxw::StatusReaction.exists?(account: account, activity_uri: uri)
+      favourite = Favourite.find_by(account: account, status: status)
+      previous = favourite&.wxw_status_reaction
+      previous_key = previous&.key
+      previous_emoji_id = previous&.custom_emoji_id
+      if favourite
+        favourite.touch if previous_key != (name || Wxw::StatusReaction::HEART)
+        previous&.retire!
+      else
+        favourite = create_favourite(account, status)
+      end
+      Wxw::StatusReaction.create!(account: account, favourite: favourite, activity_uri: uri, name: name, custom_emoji: emoji,
+                                  previous_key: previous_key, previous_emoji_id: previous_emoji_id)
+    end
+  end
+
+  def undo(account, uri, status = nil)
+    return unless uri.is_a?(String) && uri.present? && uri.bytesize <= 2048
+    account.with_lock('FOR NO KEY UPDATE') do
+      row = Wxw::StatusReaction.find_or_initialize_by(account: account, activity_uri: uri)
+      if row.new_record?
+        # Pre-upgrade favourites have no stored activity URI.
+        legacy = Favourite.find_by(account: account, status: status.proper) if status
+        legacy.destroy! if legacy && legacy.wxw_status_reaction.nil?
+        row.update!(expires_at: 7.days.from_now)
+      elsif row.favourite && (!status || row.favourite.status_id == status.proper.id)
+        row.favourite.destroy!
+      end
+    end
+  end
+
+  private
+
+  def create_favourite(account, status)
+    favourite = Favourite.create!(account: account, status: status)
+    ActiveRecord.after_all_transactions_commit do
+      LocalNotificationWorker.perform_async(status.account_id, favourite.id, 'Favourite', 'favourite') if status.account.local?
+      Trends.statuses.register(status)
+      ActivityTracker.increment('activity:interactions') if account.local?
+    end
+    favourite
+  end
+
+  def resolve_local(value, status)
+    native = Wxw::StatusReaction.native(value)
+    return [native, nil] if native
+    return [value, nil] if federated_unicode?(value) && status.favourites.joins(:wxw_status_reaction).exists?(wxw_status_reactions: { name: value })
+    if value.match?(/\A:[\w+-]+:\z/)
+      emoji = CustomEmoji.listed.find_by(shortcode: value[1...-1])
+      return [Wxw::StatusReaction.key(emoji), emoji] if emoji
+    end
+    raise Mastodon::ValidationError, I18n.t('reactions.errors.unrecognized_emoji')
+  end
+
+  def resolve_remote(account, value, tags)
+    return [nil, nil] unless value.is_a?(String)
+    native = Wxw::StatusReaction.native(value)
+    return [native, nil] if native
+    match = /\A:([\w+-]{1,64})(?:@\.)?:\z/.match(value)
+    unless match
+      # A peer may already support a newer Unicode sequence than our picker.
+      return [value, nil] if federated_unicode?(value)
+      return [nil, nil]
+    end
+
+    code = match[1]
+    name = ":#{code}@#{account.domain}:"
+    return [nil, nil] if DomainBlock.reject_media?(account.domain)
+    emoji = CustomEmoji.find_by(shortcode: code, domain: account.domain)
+    tag = Array.wrap(tags).grep(Hash).find { |item| item['type'] == 'Emoji' && item['name'] == ":#{code}:" }
+    tagged = tag && tag['icon'].is_a?(Hash) && tag.dig('icon', 'url').is_a?(String) && tag.dig('icon', 'url').present?
+    return [nil, nil] unless emoji || tagged
+
+    if tagged
+      parser = ActivityPub::Parser::CustomEmojiParser.new(tag)
+      emoji ||= CustomEmoji.new(shortcode: code, domain: account.domain, uri: parser.uri)
+      if emoji.new_record? || emoji.image_remote_url != parser.image_remote_url
+        emoji.image_remote_url = parser.image_remote_url
+        emoji.save
+      end
+    end
+    [name, emoji&.persisted? ? emoji : nil]
+  end
+
+  def federated_unicode?(value)
+    value.bytesize <= 128 && value.grapheme_clusters.one? && value.match?(/[\p{Extended_Pictographic}\p{Regional_Indicator}]/)
+  end
+
+  def federatable?(status)
+    !status.respond_to?(:wxw_federatable?) || status.wxw_federatable?
+  end
+
+  def recipients(account, status)
+    return [] unless federatable?(status)
+    inboxes = []
+    inboxes << status.account.inbox_url if status.account.activitypub? && !status.account.local?
+    visibility = status.try(:wxw_effective_remote_visibility) || status.visibility
+    followers = account.followers.remote.without_suspended
+    if %w(public unlisted).include?(visibility) && status.distributable?
+      inboxes.concat(followers.not_excluded_by_account(status.account).inboxes)
+    elsif status.account.local?
+      allowed = status.mentions.select(:account_id)
+      followers = followers.where(id: allowed).or(followers.where(id: status.account.followers.select(:id))) if visibility == 'private'
+      followers = followers.where(id: allowed) unless visibility == 'private'
+      inboxes.concat(followers.pluck(:inbox_url))
+    end
+    inboxes.compact_blank.uniq
+  end
+
+  def like_payload(favourite, reaction)
+    like = serialize_payload(favourite, ActivityPub::LikeSerializer).deep_stringify_keys
+    if reaction
+      like['id'] = reaction.activity_uri if reaction.activity_uri
+      if reaction.custom_emoji&.local?
+        tag = serialize_payload(reaction.custom_emoji, ActivityPub::EmojiSerializer).deep_stringify_keys
+        like['@context'] = (Array.wrap(like['@context']) + Array.wrap(tag.delete('@context'))).uniq
+        like['tag'] = [tag]
+      end
+      if reaction.name.present? && (!reaction.name.start_with?(':') || reaction.custom_emoji&.local?)
+        like['@context'] = Array.wrap(like['@context']) + [{ '_misskey_reaction' => 'https://misskey-hub.net/ns#_misskey_reaction' }]
+        like['content'] = like['_misskey_reaction'] = reaction.name
+      end
+    end
+    like
+  end
+
+  def deliver(favourite, reaction, undo: false)
+    inboxes = reaction ? reaction.inboxes : [favourite.status.account.inbox_url].compact_blank
+    return [] if inboxes.empty? || (!reaction && favourite.status.account.local?)
+
+    like = reaction&.payload || like_payload(favourite, reaction)
+    payload = if undo
+                { '@context' => like['@context'], 'id' => "#{like['id']}/undo", 'type' => 'Undo', 'actor' => like['actor'], 'object' => like.except('@context') }
+              else
+                like
+              end
+    Wxw::ReactionDelivery.enqueue(favourite.account_id, inboxes, payload)
+  end
+end

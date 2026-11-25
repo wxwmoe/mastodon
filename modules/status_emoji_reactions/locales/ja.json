@@ -1,0 +1,18 @@
+{
+  "wxw_reactions.skin_tone": "肌の色",
+  "wxw_reactions.skin_tone_name": "{tone, select, 1 {デフォルト} 2 {明るい肌色} 3 {やや明るい肌色} 4 {中間の肌色} 5 {やや暗い肌色} other {暗い肌色}}",
+  "wxw_reactions.tray": "絵文字パレット",
+  "wxw_reactions.add": "リアクションを追加",
+  "wxw_reactions.change": "リアクションを変更",
+  "wxw_reactions.edit": "絵文字パレットを編集",
+  "wxw_reactions.accounts": "リアクションしたユーザー",
+  "wxw_reactions.more": "さらに表示",
+  "wxw_reactions.more_types": "もっと！",
+  "wxw_reactions.respond": "{emoji} でリアクション",
+  "wxw_reactions.confirm_remove": "リアクションを取り消しますか？",
+  "wxw_reactions.confirm_remove_button": "取り消す",
+  "wxw_reactions.confirm_change": "リアクションを変更しますか？",
+  "wxw_reactions.confirm_change_button": "変更",
+  "wxw_reactions.notification": "{name}さんがあなたの{private, select, yes {ダイレクトメッセージ} other {投稿}}に {emoji} でリアクションしました",
+  "wxw_reactions.notification_group": "{name}さんと<a>他{count}人</a>があなたの{private, select, yes {ダイレクトメッセージ} other {投稿}}に{mixed, select, yes {お気に入りまたはリアクションをしました} other {リアクションしました}}"
+}

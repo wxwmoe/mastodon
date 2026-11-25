@@ -25,7 +25,7 @@ class Settings::Preferences::EmojiFavoritesController < Settings::Preferences::B
     @pack = ::Wxw::EmojiPack.new(resource_params.merge(user: current_user))
     if current_user.with_lock { @pack.save }
       destination = if params[:return_to_choose] == '1'
-                      choose_settings_preferences_emoji_favorites_path(emoji_ids: @emoji_ids, target_pack_id: @pack.id, shortcodes: params[:shortcodes].to_s, remove: params[:operation] == 'remove' ? '1' : nil)
+                      choose_settings_preferences_emoji_favorites_path(emoji_ids: @emoji_ids, target_pack_id: @pack.id, shortcodes: params[:shortcodes].to_s, native: Array(params[:native]).grep(String), remove: params[:operation] == 'remove' ? '1' : nil)
                     else
                       settings_preferences_emoji_favorites_path
                     end
@@ -36,7 +36,26 @@ class Settings::Preferences::EmojiFavoritesController < Settings::Preferences::B
   end
 
   def update
-    saved = current_user.with_lock { @pack.with_lock { @pack.update(resource_params) } }
+    saved = current_user.with_lock do
+      @pack.with_lock do
+        attributes = resource_params
+        if @pack.reaction_tray? && params.key?(:tray_members)
+          @tray_input = params[:tray_members].to_s
+          members, invalid = Wxw::EmojiMembers.parse(@tray_input)
+          if invalid.any?
+            @pack.errors.add(:base, t('wxw_emoji.favorites.invalid_shortcodes', shortcodes: invalid.join(', ')))
+            next false
+          end
+        end
+        next false unless @pack.update(attributes)
+
+        if members
+          @pack.tray_members.delete_all
+          @pack.add_tray_members!(members)
+        end
+        true
+      end
+    end
     if saved
       redirect_to settings_preferences_emoji_favorites_path, notice: t('generic.changes_saved_msg')
     else
@@ -64,7 +83,8 @@ class Settings::Preferences::EmojiFavoritesController < Settings::Preferences::B
   def choose
     @operation = params[:remove] ? 'remove' : 'add'
     @emoji_ids = submitted_ids(:emoji_ids)
-    return redirect_to search_settings_preferences_emoji_packs_path, alert: t('wxw_emoji.favorites.no_selection') if @operation == 'remove' && @emoji_ids.empty?
+    @native = Array(params[:native]).grep(String)
+    return redirect_to search_settings_preferences_emoji_packs_path, alert: t('wxw_emoji.favorites.no_selection') if @operation == 'remove' && @emoji_ids.empty? && @native.empty?
 
     load_destinations
     @shortcodes = params[:shortcodes].to_s
@@ -75,28 +95,48 @@ class Settings::Preferences::EmojiFavoritesController < Settings::Preferences::B
     raise ActionController::BadRequest unless %w(add remove).include?(@operation)
 
     @emoji_ids = submitted_ids(:emoji_ids)
+    @native = Array(params[:native]).grep(String)
     @shortcodes = params[:shortcodes].to_s
     @pack = favorite_scope.find(params[:target_pack_id])
     load_destinations
-    if @emoji_ids.empty? && @shortcodes.blank?
+    if @emoji_ids.empty? && @shortcodes.blank? && @native.empty?
       render_selection_error(t('wxw_emoji.favorites.no_selection'))
       return render :choose, status: 422
     end
 
     current_user.with_lock do
       @pack.with_lock do
-        ids = resolved_emoji_ids
-        return render :choose, status: 422 unless ids
+        members, invalid = Wxw::EmojiMembers.parse([@shortcodes, *@native].join(' '), selected_ids: @emoji_ids, scope: @operation == 'add' ? CustomEmoji.listed : CustomEmoji.local)
+        if invalid.any? || members.empty?
+          render_selection_error(invalid.empty? ? t('wxw_emoji.favorites.no_selection') : t('wxw_emoji.favorites.invalid_shortcodes', shortcodes: invalid.join(', ')))
+          return render :choose, status: 422
+        end
 
-        if @operation == 'add'
-          add_members(ids)
+        if !@pack.reaction_tray? && members.any?(String)
+          render_selection_error(t('wxw_emoji.favorites.native_tray_only'))
+          return render :choose, status: 422
+        end
+
+        if @pack.reaction_tray?
+          if @operation == 'add'
+            @pack.add_tray_members!(members)
+          else
+            custom, native = members.partition { |member| member.is_a?(Integer) }
+            rows = @pack.tray_members
+            rows.where(custom_emoji_id: custom).or(rows.where(name: native)).delete_all
+          end
+        elsif @operation == 'add'
+          members.each do |member|
+            favorite = ::Wxw::EmojiFavorite.find_or_initialize_by(user: current_user, custom_emoji_id: member)
+            favorite.update!(pack: @pack) if favorite.pack_id != @pack.id
+          end
         else
-          @pack.favorites.where(custom_emoji_id: ids).destroy_all
+          @pack.favorites.where(custom_emoji_id: members).destroy_all
         end
         @pack.touch
       end
     end
-    redirect_to search_settings_preferences_emoji_packs_path(pack_id: @pack.id), notice: t('generic.changes_saved_msg')
+    redirect_to (@pack.reaction_tray? ? edit_settings_preferences_emoji_favorite_path(@pack) : search_settings_preferences_emoji_packs_path(pack_id: @pack.id)), notice: t('generic.changes_saved_msg')
   end
 
   private
@@ -135,26 +175,6 @@ class Settings::Preferences::EmojiFavoritesController < Settings::Preferences::B
     raise ActionController::BadRequest unless ids.all? { |id| id&.positive? && id <= 9_223_372_036_854_775_807 } && ids.uniq.size == ids.size
 
     ids
-  end
-
-  def resolved_emoji_ids
-    codes = @shortcodes.split(/[\s,，]+/).reject(&:empty?).map { |code| code.delete_prefix(':').delete_suffix(':') }.uniq
-    scope = @operation == 'add' ? CustomEmoji.listed : CustomEmoji.local
-    by_code = scope.where(shortcode: codes).pluck(:shortcode, :id).to_h
-    missing = codes - by_code.keys
-    return render_selection_error(t('wxw_emoji.favorites.invalid_shortcodes', shortcodes: missing.join(', '))) if missing.any?
-
-    ids = (@emoji_ids + codes.filter_map { |code| by_code[code] }).uniq
-    return render_selection_error(t('wxw_emoji.favorites.no_selection')) if ids.empty?
-    raise ActionController::BadRequest unless scope.where(id: ids).count == ids.size
-
-    ids
-  end
-
-  def add_members(ids)
-    ids.each do |id|
-      ::Wxw::EmojiFavorite.find_or_initialize_by(user: current_user, custom_emoji_id: id).update!(pack: @pack)
-    end
   end
 
   def render_selection_error(message)

@@ -8,9 +8,9 @@ RSpec.describe Wxw::EmojiPack do
   let(:public_pack) { described_class.create!(name: 'Site', custom_emoji_category: category, default_enabled: true) }
 
   it 'uses the module tables for every emoji model' do
-    models = [described_class, Wxw::EmojiSection, Wxw::EmojiFavorite, Wxw::EmojiTranslation]
+    models = [described_class, Wxw::EmojiSection, Wxw::EmojiFavorite, Wxw::EmojiReaction, Wxw::EmojiTranslation]
 
-    expect(models.map(&:table_name)).to eq(%w(wxw_emoji_packs wxw_emoji_sections wxw_emoji_favorites wxw_emoji_translations))
+    expect(models.map(&:table_name)).to eq(%w(wxw_emoji_packs wxw_emoji_sections wxw_emoji_favorites wxw_emoji_reactions wxw_emoji_translations))
   end
 
   describe 'personal selection' do
@@ -187,6 +187,25 @@ RSpec.describe Wxw::EmojiPack do
   end
 
   describe 'database ownership constraints' do
+    it 'keeps tray membership independent, unique and tied to the original custom emoji' do
+      tray = described_class.create!(user: user, name: 'Mine', reaction_tray: true)
+      emoji = Fabricate(:custom_emoji)
+      other = described_class.create!(user: user, name: 'Favorites')
+      other.favorites.create!(custom_emoji: emoji)
+      2.times { tray.add_tray_members!([emoji.id, '❤️']) }
+      expect(tray.tray_members.count).to eq(2)
+      emoji.update!(shortcode: 'renamed')
+      expect(tray.tray_members.in_display_order.first.custom_emoji.shortcode).to eq('renamed')
+      emoji.destroy!
+      Fabricate(:custom_emoji, shortcode: 'renamed')
+      expect(tray.tray_members.pluck(:name)).to eq(['❤️'])
+      [{}, { name: '🍮', custom_emoji_id: Fabricate(:custom_emoji).id }].each do |attributes|
+        expect do
+          Wxw::EmojiReaction.transaction(requires_new: true) { tray.tray_members.create!(position: 3, **attributes) }
+        end.to raise_error(ActiveRecord::StatementInvalid, /wxw_emoji_reaction_one_member/)
+      end
+    end
+
     it 'enforces one membership per user and emoji while allowing different users to collect the same emoji' do
       emoji = Fabricate(:custom_emoji)
       first = described_class.create!(name: 'First', user: user)

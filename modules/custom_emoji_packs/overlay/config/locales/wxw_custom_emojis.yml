@@ -21,11 +21,13 @@ en:
       add: Add to favorites
       remove: Remove from favorites
       choose: Choose a collection
-      shortcodes: Shortcodes
-      shortcodes_hint: Separate multiple local shortcodes with spaces or line breaks.
+      shortcodes: "Shortcodes or emoji"
+      shortcodes_hint: "Enter local custom emoji shortcodes. The reaction palette also accepts Twemoji. Separate entries with spaces, commas or line breaks."
+      native_tray_only: "Only the reaction palette accepts Unicode emoji."
+      tray_hint: "List the emoji in tray order. Leave the field empty to clear the tray."
       selected_count: "%{count} emoji selected."
       no_selection: Select at least one emoji
-      invalid_shortcodes: "These shortcodes do not exist or cannot be added to favorites: %{shortcodes}"
+      invalid_shortcodes: "Unknown shortcodes or emoji unavailable in Twemoji: %{shortcodes}"
       empty_packs: Create a collection first
     admin:
       sections:
@@ -87,11 +89,13 @@ ja:
       add: お気に入りに追加
       remove: お気に入りから削除
       choose: お気に入りコレクションを選択
-      shortcodes: ショートコード
-      shortcodes_hint: このサーバーのショートコードを空白または改行で区切って入力してください。
+      shortcodes: "ショートコードまたは絵文字"
+      shortcodes_hint: "このサーバーのショートコードを空白・コンマ・改行で区切って入力してください。リアクション用パレットには Twemoji の絵文字も追加できます。"
+      native_tray_only: "Unicode 絵文字を追加できるのはリアクション用パレットのみです。"
+      tray_hint: "トレイに表示する順に入力してください。空欄にするとトレイが空になります。"
       selected_count: "%{count}個の絵文字を選択しています。"
       no_selection: 絵文字を1つ以上選択してください
-      invalid_shortcodes: "次のショートコードは存在しないか、お気に入りに追加できません：%{shortcodes}"
+      invalid_shortcodes: "不明なショートコードまたは Twemoji 未対応の絵文字：%{shortcodes}"
       empty_packs: 先にお気に入りコレクションを作成してください
     admin:
       sections:
@@ -153,11 +157,13 @@ zh-CN:
       add: 加入收藏
       remove: 取消收藏
       choose: 选择收藏夹
-      shortcodes: 短代码
-      shortcodes_hint: 多个本站短代码用空格或换行分隔。
+      shortcodes: "短代码或 Emoji"
+      shortcodes_hint: "输入本站表情短代码。回应托盘也可以粘贴 Twemoji 支持的表情。多项用空格、逗号或换行分隔。"
+      native_tray_only: "原生 emoji 只能加入表情符号托盘。"
+      tray_hint: "按托盘的显示顺序填写，留空可清空托盘。"
       selected_count: "%{count} 个表情已选择"
       no_selection: 请选择至少一个表情
-      invalid_shortcodes: "以下短代码不存在或无法收藏：%{shortcodes}"
+      invalid_shortcodes: "以下短代码不存在或表情不在 Twemoji 中：%{shortcodes}"
       empty_packs: 请先新建收藏夹
     admin:
       sections:
@@ -219,11 +225,13 @@ zh-HK:
       add: 加入收藏
       remove: 取消收藏
       choose: 選擇收藏夾
-      shortcodes: 短代碼
-      shortcodes_hint: 多個本站短代碼以空格或換行分隔。
+      shortcodes: "短代碼或 Emoji"
+      shortcodes_hint: "輸入本站表情短代碼。回應托盤也可以貼上 Twemoji 支援的表情。多項用空格、逗號或換行分隔。"
+      native_tray_only: "原生 emoji 只能加入表情符號托盤。"
+      tray_hint: "按托盤的顯示順序填寫，留空可清空托盤。"
       selected_count: "%{count} 個表情已選取"
       no_selection: 請至少選取一個表情
-      invalid_shortcodes: "以下短代碼不存在或無法收藏：%{shortcodes}"
+      invalid_shortcodes: "以下短代碼不存在或表情不在 Twemoji 中：%{shortcodes}"
       empty_packs: 請先新建收藏夾
     admin:
       sections:
@@ -285,11 +293,13 @@ zh-TW:
       add: 加入收藏
       remove: 取消收藏
       choose: 選擇收藏夾
-      shortcodes: 短代碼
-      shortcodes_hint: 多個本站短代碼以空格或換行分隔。
+      shortcodes: "短代碼或 Emoji"
+      shortcodes_hint: "輸入本站表情短代碼。回應托盤也可以貼上 Twemoji 支援的表情。多項用空格、逗號或換行分隔。"
+      native_tray_only: "原生 emoji 只能加入表情符號托盤。"
+      tray_hint: "按托盤的顯示順序填寫，留空可清空托盤。"
       selected_count: "%{count} 個表情已選取"
       no_selection: 請至少選取一個表情
-      invalid_shortcodes: "以下短代碼不存在或無法收藏：%{shortcodes}"
+      invalid_shortcodes: "以下短代碼不存在或表情不在 Twemoji 中：%{shortcodes}"
       empty_packs: 請先新增收藏夾
     admin:
       sections:

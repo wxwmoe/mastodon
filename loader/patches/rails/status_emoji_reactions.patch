@@ -1,0 +1,538 @@
+--- a/app/controllers/api/v1/statuses/favourites_controller.rb
++++ b/app/controllers/api/v1/statuses/favourites_controller.rb
+@@ -15,16 +15,14 @@
+ 
+     if fav
+       @status = fav.status
+-      count = [@status.favourites_count - 1, 0].max
+-      UnfavouriteWorker.perform_async(current_account.id, @status.id)
++      Wxw::StatusReactionService.new.remove(current_account, @status, expected: [fav.id.to_s, fav.wxw_status_reaction&.activity_uri])
++      @status.reload
+     else
+       @status = Status.find(params[:status_id])
+-      count = @status.favourites_count
+       authorize @status, :show?
+     end
+ 
+-    relationships = StatusRelationshipsPresenter.new([@status], current_account.id, favourites_map: { @status.id => false }, attributes_map: { @status.id => { favourites_count: count } })
+-    render json: @status, serializer: REST::StatusSerializer, relationships: relationships
++    render json: @status, serializer: REST::StatusSerializer, relationships: StatusRelationshipsPresenter.new([@status], current_account.id)
+   rescue ActiveRecord::RecordNotFound, Mastodon::NotPermittedError
+     not_found
+   end
+--- a/app/lib/activitypub/activity/like.rb
++++ b/app/lib/activitypub/activity/like.rb
+@@ -1,6 +1,8 @@
+ # frozen_string_literal: true
+ 
+ class ActivityPub::Activity::Like < ActivityPub::Activity
++  prepend Wxw::IncomingReaction
++
+   def perform
+     original_status = status_from_uri(object_uri)
+ 
+--- a/app/lib/activitypub/activity/undo.rb
++++ b/app/lib/activitypub/activity/undo.rb
+@@ -55,8 +55,10 @@
+   end
+ 
+   def try_undo_like
+-    # There is an index on accounts, but an account may have *many* favs, so this may be too costly
+-    false
++    return false unless Wxw::StatusReaction.exists?(account: @account, activity_uri: object_uri)
++
++    Wxw::StatusReactionService.new.undo(@account, object_uri)
++    true
+   end
+ 
+   def try_undo_block
+@@ -101,16 +103,9 @@
+   end
+ 
+   def undo_like
+-    status = status_from_uri(target_uri)
++    return if @object['actor'].present? && value_or_id(@object['actor']) != @account.uri
+ 
+-    return if status.nil? || !status.account.local?
+-
+-    if @account.favourited?(status)
+-      favourite = status.favourites.where(account: @account).first
+-      favourite&.destroy
+-    else
+-      delete_later!(object_uri)
+-    end
++    Wxw::StatusReactionService.new.undo(@account, object_uri, status_from_uri(target_uri))
+   end
+ 
+   def undo_block
+--- a/app/models/favourite.rb
++++ b/app/models/favourite.rb
+@@ -20,6 +20,8 @@
+   belongs_to :account, inverse_of: :favourites
+   belongs_to :status,  inverse_of: :favourites
+ 
++  has_one :wxw_status_reaction, class_name: 'Wxw::StatusReaction', inverse_of: :favourite
++
+   has_one :notification, as: :activity, dependent: :destroy
+ 
+   validates :status_id, uniqueness: { scope: :account_id }
+@@ -28,11 +30,39 @@
+     self.status = status.reblog if status&.reblog?
+   end
+ 
++  before_create :wxw_lock_favourite_stats
++  before_destroy :wxw_prepare_removal
++
+   after_create :increment_cache_counters
+   after_destroy :decrement_cache_counters
+   after_destroy :invalidate_cleanup_info
+ 
++  after_destroy :wxw_publish_removal
++
++  attr_accessor :wxw_reaction_replaced
++
+   private
++
++  def wxw_lock_favourite_stats
++    stat = StatusStat.lock('FOR NO KEY UPDATE').find_by(status_id: status_id) || StatusStat.create_or_find_by!(status_id: status_id)
++    status.association(:status_stat).target = stat
++  end
++
++  def wxw_prepare_removal
++    return if destroyed_by_association&.foreign_key == 'status_id'
++
++    wxw_lock_favourite_stats
++    reaction = wxw_status_reaction
++    @wxw_removed_key = reaction&.key
++    @wxw_removed_emoji_id = reaction&.custom_emoji_id
++    reaction&.retire!
++  end
++
++  def wxw_publish_removal
++    return if wxw_reaction_replaced || destroyed_by_association&.foreign_key == 'status_id'
++
++    Wxw::StatusReactionCount.change(status_id, account, from: @wxw_removed_key, from_emoji_id: @wxw_removed_emoji_id)
++  end
+ 
+   def increment_cache_counters
+     status&.increment_count!(:favourites_count)
+--- a/app/services/delete_account_service.rb
++++ b/app/services/delete_account_service.rb
+@@ -196,11 +196,17 @@
+ 
+   def purge_favourites!
+     @account.favourites.in_batches do |favourites|
+-      ids = favourites.pluck(:status_id)
+-      StatusStat.where(status_id: ids).update_all('favourites_count = GREATEST(0, favourites_count - 1)')
++      ids = @account.with_lock('FOR NO KEY UPDATE') do
++        ids = favourites.pluck(:status_id)
++        stats = StatusStat.where(status_id: ids)
++        stats.order(:status_id).lock('FOR NO KEY UPDATE').pluck(:status_id)
++        stats.update_all('favourites_count = GREATEST(0, favourites_count - 1)')
++        Wxw::StatusReactionCount.lock_for_purge(favourites)
++        favourites.delete_all
++        ids
++      end
+       Chewy.strategy.current.update(StatusesIndex, ids) if Chewy.enabled?
+       Rails.cache.delete_multi(ids.flat_map { |id| ["v3:statuses/#{id}", "statuses/show:v3:statuses/#{id}"] })
+-      favourites.delete_all
+     end
+   end
+ 
+--- a/app/services/favourite_service.rb
++++ b/app/services/favourite_service.rb
+@@ -1,47 +1,7 @@
+ # frozen_string_literal: true
+ 
+ class FavouriteService < BaseService
+-  include Authorization
+-  include Payloadable
+-
+-  # Favourite a status and notify remote user
+-  # @param [Account] account
+-  # @param [Status] status
+-  # @return [Favourite]
+   def call(account, status)
+-    authorize_with account, status, :favourite?
+-
+-    favourite = Favourite.find_by(account: account, status: status)
+-
+-    return favourite unless favourite.nil?
+-
+-    favourite = Favourite.create!(account: account, status: status)
+-
+-    Trends.statuses.register(status)
+-
+-    create_notification(favourite)
+-    increment_statistics
+-
+-    favourite
+-  end
+-
+-  private
+-
+-  def create_notification(favourite)
+-    status = favourite.status
+-
+-    if status.account.local?
+-      LocalNotificationWorker.perform_async(status.account_id, favourite.id, 'Favourite', 'favourite')
+-    elsif status.account.activitypub?
+-      ActivityPub::DeliveryWorker.perform_async(build_json(favourite), favourite.account_id, status.account.inbox_url)
+-    end
+-  end
+-
+-  def increment_statistics
+-    ActivityTracker.increment('activity:interactions')
+-  end
+-
+-  def build_json(favourite)
+-    serialize_payload(favourite, ActivityPub::LikeSerializer).to_json
++    Wxw::StatusReactionService.new.set(account, status)
+   end
+ end
+--- a/app/services/unfavourite_service.rb
++++ b/app/services/unfavourite_service.rb
+@@ -1,23 +1,7 @@
+ # frozen_string_literal: true
+ 
+ class UnfavouriteService < BaseService
+-  include Payloadable
+-
+   def call(account, status)
+-    favourite = Favourite.find_by!(account: account, status: status)
+-    favourite.destroy!
+-    create_notification(favourite) if !status.account.local? && status.account.activitypub?
+-    favourite
+-  end
+-
+-  private
+-
+-  def create_notification(favourite)
+-    status = favourite.status
+-    ActivityPub::DeliveryWorker.perform_async(build_json(favourite), favourite.account_id, status.account.inbox_url)
+-  end
+-
+-  def build_json(favourite)
+-    serialize_payload(favourite, ActivityPub::UndoLikeSerializer).to_json
++    Wxw::StatusReactionService.new.remove(account, status) || raise(ActiveRecord::RecordNotFound)
+   end
+ end
+--- a/app/workers/unfavourite_worker.rb
++++ b/app/workers/unfavourite_worker.rb
+@@ -3,8 +3,8 @@
+ class UnfavouriteWorker
+   include Sidekiq::Worker
+ 
+-  def perform(account_id, status_id)
+-    UnfavouriteService.new.call(Account.find(account_id), Status.find(status_id))
++  def perform(account_id, status_id, expected = nil)
++    Wxw::StatusReactionService.new.remove(Account.find(account_id), Status.find(status_id), expected: expected)
+   rescue ActiveRecord::RecordNotFound
+     true
+   end
+--- a/config/routes.rb
++++ b/config/routes.rb
+@@ -179,6 +179,7 @@
+   get '/@:username_with_domain/(*any)', to: 'home#index', constraints: { username_with_domain: %r{([^/])+?} }, as: :account_with_domain, format: false
+   get '/settings', to: redirect('/settings/profile')
+ 
++  draw(:wxw_status_reactions)
+   draw(:settings)
+ 
+   namespace :disputes do
+--- a/app/presenters/status_relationships_presenter.rb
++++ b/app/presenters/status_relationships_presenter.rb
+@@ -40,6 +40,13 @@
+     end
+   end
+ 
++  def wxw_reaction_snapshots
++    @wxw_reaction_snapshots ||= begin
++      ids = @statuses.compact.map { |status| status.proper.id }.uniq
++      Wxw::StatusReaction.snapshots(ids, @current_account_id)
++    end
++  end
++
+   # This one is currently on-demand as it is only used for quote posts
+   def authoring_accounts
+     @authoring_accounts ||= @statuses.compact.flat_map { |s| [s.account, s.proper.account, s.proper.quote&.quoted_account] }.uniq.compact
+--- a/app/serializers/rest/status_serializer.rb
++++ b/app/serializers/rest/status_serializer.rb
+@@ -92,6 +92,35 @@
+     ActivityPub::TagManager.instance.url_for(object)
+   end
+ 
++  attribute :wxw_reactions, if: :wxw_reaction_snapshot
++  attribute :wxw_reaction_seq, if: :wxw_reaction_snapshot
++  attribute :wxw_legacy_favourite, if: :wxw_legacy_favourite
++
++  def wxw_reaction_snapshot
++    return if object.reblog? || is_a?(REST::ShallowStatusSerializer)
++    return @wxw_reaction_snapshot if defined?(@wxw_reaction_snapshot)
++
++    @wxw_reaction_snapshot = if relationships
++                               relationships.wxw_reaction_snapshots[object.id]
++                             else
++                               Wxw::StatusReaction.snapshots([object.id], current_user&.account_id)[object.id]
++                             end
++    Wxw::ReactionReaders.observe(object, current_user&.account_id) if @wxw_reaction_snapshot
++    @wxw_reaction_snapshot
++  end
++
++  def wxw_reactions
++    wxw_reaction_snapshot.fetch(:reactions)
++  end
++
++  def wxw_reaction_seq
++    wxw_reaction_snapshot.fetch(:seq)
++  end
++
++  def wxw_legacy_favourite
++    wxw_reaction_snapshot&.fetch(:legacy_favourite, false)
++  end
++
+   def reblogs_count
+     object.untrusted_reblogs_count || relationships&.attributes_map&.dig(object.id, :reblogs_count) || object.reblogs_count
+   end
+--- a/app/controllers/api/v1/statuses_controller.rb
++++ b/app/controllers/api/v1/statuses_controller.rb
+@@ -18,7 +18,7 @@
+ 
+   def index
+     @statuses = preload_collection(@statuses, Status)
+-    render json: @statuses, each_serializer: REST::StatusSerializer
++    render json: @statuses, each_serializer: REST::StatusSerializer, relationships: StatusRelationshipsPresenter.new(@statuses, current_user&.account_id)
+   end
+ 
+   def show
+--- a/app/controllers/api/v1/trends/statuses_controller.rb
++++ b/app/controllers/api/v1/trends/statuses_controller.rb
+@@ -9,7 +9,7 @@
+ 
+   def index
+     cache_if_unauthenticated!
+-    render json: @statuses, each_serializer: REST::StatusSerializer
++    render json: @statuses, each_serializer: REST::StatusSerializer, relationships: StatusRelationshipsPresenter.new(@statuses, current_user&.account_id)
+   end
+ 
+   private
+--- a/app/controllers/api/v1/statuses/quotes_controller.rb
++++ b/app/controllers/api/v1/statuses/quotes_controller.rb
+@@ -11,7 +11,7 @@
+ 
+   def index
+     cache_if_unauthenticated!
+-    render json: @statuses, each_serializer: REST::StatusSerializer
++    render json: @statuses, each_serializer: REST::StatusSerializer, relationships: StatusRelationshipsPresenter.new(@statuses, current_user&.account_id)
+   end
+ 
+   def revoke
+--- a/app/controllers/api/v1/notifications_controller.rb
++++ b/app/controllers/api/v1/notifications_controller.rb
+@@ -16,7 +16,7 @@
+       @relationships = StatusRelationshipsPresenter.new(target_statuses_from_notifications, current_user&.account_id)
+     end
+ 
+-    render json: @notifications, each_serializer: REST::NotificationSerializer, relationships: @relationships, supported_notification_types: params[:supported_types]
++    render json: @notifications, each_serializer: REST::NotificationSerializer, relationships: @relationships, wxw_reaction_map: Wxw::StatusReaction.for_notifications(@notifications), supported_notification_types: params[:supported_types]
+   end
+ 
+   def unread_count
+--- a/app/controllers/api/v2/notifications_controller.rb
++++ b/app/controllers/api/v2/notifications_controller.rb
+@@ -33,7 +33,7 @@
+         'app.notification_grouping.expand_accounts_param' => expand_accounts_param
+       )
+ 
+-      render json: @presenter, serializer: REST::DedupNotificationGroupSerializer, relationships: @relationships, expand_accounts: expand_accounts_param, supported_notification_types: params[:supported_types]
++      render json: @presenter, serializer: REST::DedupNotificationGroupSerializer, relationships: @relationships, wxw_reaction_map: Wxw::StatusReaction.for_notifications(@presenter.notification_groups), expand_accounts: expand_accounts_param, supported_notification_types: params[:supported_types]
+     end
+   end
+ 
+@@ -48,7 +48,7 @@
+   def show
+     @notification = current_account.notifications.without_suspended.by_group_key(params[:group_key]).take!
+     presenter = GroupedNotificationsPresenter.new(NotificationGroup.from_notifications([@notification]))
+-    render json: presenter, serializer: REST::DedupNotificationGroupSerializer, supported_notification_types: params[:supported_types]
++    render json: presenter, serializer: REST::DedupNotificationGroupSerializer, wxw_reaction_map: Wxw::StatusReaction.for_notifications(presenter.notification_groups), supported_notification_types: params[:supported_types]
+   end
+ 
+   def clear
+--- a/app/serializers/rest/notification_serializer.rb
++++ b/app/serializers/rest/notification_serializer.rb
+@@ -8,6 +8,7 @@
+   # Please update app/javascript/mastodon/api_types/notifications.ts when making changes to the attributes
+   attributes :id, :type, :created_at, :group_key
+ 
++  attribute :wxw_reaction, if: -> { object.type == :favourite && wxw_reaction.present? }
+   attribute :filtered, if: :filtered?
+ 
+   attribute :fallback, if: :needs_fallback?
+@@ -18,6 +19,11 @@
+   belongs_to :account_relationship_severance_event, key: :event, if: :relationship_severance_event?, serializer: REST::AccountRelationshipSeveranceEventSerializer
+   belongs_to :account_warning, key: :moderation_warning, if: :moderation_warning_event?, serializer: REST::AccountWarningSerializer
+   belongs_to :target_collection, key: :collection, if: :collection_type?, serializer: REST::CollectionSerializer
++
++  def wxw_reaction
++    @wxw_reaction_map ||= instance_options[:wxw_reaction_map] || Wxw::StatusReaction.for_notifications([object])
++    @wxw_reaction_map.dig(object.target_status&.id, object.from_account_id.to_s)
++  end
+ 
+   def id
+     object.id.to_s
+--- a/app/serializers/rest/notification_group_serializer.rb
++++ b/app/serializers/rest/notification_group_serializer.rb
+@@ -14,6 +14,7 @@
+ 
+   attribute :fallback, if: :needs_fallback?
+ 
++  attribute :wxw_reactions, if: -> { object.type == :favourite && wxw_reactions.present? }
+   attribute :sample_account_ids
+   attribute :status_id, if: :status_type?
+   belongs_to :report, if: :report_type?, serializer: REST::ReportSerializer
+@@ -21,6 +22,10 @@
+   belongs_to :account_warning, key: :moderation_warning, if: :moderation_warning_event?, serializer: REST::AccountWarningSerializer
+   belongs_to :generated_annual_report, key: :annual_report, if: :annual_report_event?, serializer: REST::AnnualReportEventSerializer
+   belongs_to :target_collection, key: :collection, if: :collection_type?, serializer: REST::CollectionSerializer
++
++  def wxw_reactions
++    @wxw_reactions ||= (instance_options.fetch(:wxw_reaction_map) { Wxw::StatusReaction.for_notifications([object]) }[object.target_status&.id] || {}).slice(*sample_account_ids)
++  end
+ 
+   def sample_account_ids
+     object.sample_accounts.pluck(:id).map(&:to_s)
+--- a/app/views/settings/preferences/appearance/show.html.haml
++++ b/app/views/settings/preferences/appearance/show.html.haml
+@@ -60,4 +60,15 @@
+                    label: I18n.t('simple_form.labels.defaults.setting_emoji_style'),
+                    label_method: ->(emoji_style) { I18n.t("emoji_styles.#{emoji_style}", default: emoji_style) },
++                   wrapper: :with_label,
++                   required: false
++
++      .input.horizontal-options
++        = ff.input :'web.wxw_reaction_order',
++                   as: :radio_buttons,
++                   collection: user_settings_collection('web.wxw_reaction_order'),
++                   checked: current_user.settings.wxw_reaction_order,
++                   label: t('wxw_reactions.order.label'),
++                   hint: t('wxw_reactions.order.hint'),
++                   label_method: ->(mode) { t("wxw_reactions.order.#{mode}") },
+                    wrapper: :with_label,
+                    required: false
+--- a/app/serializers/initial_state_serializer.rb
++++ b/app/serializers/initial_state_serializer.rb
+@@ -33,4 +33,5 @@
+       store[:show_trends]       = Setting.trends && object_account_user.setting_trends
+       store[:emoji_style]       = object_account_user.settings['web.emoji_style']
++      store[:wxw_reaction_order] = object_account_user.settings.wxw_reaction_order
+       store[:wrapstodon]        = wrapstodon
+     else
+--- a/config/sidekiq.yml
++++ b/config/sidekiq.yml
+@@ -81,3 +81,7 @@
+       every: ['24h', first_in: '1s']
+       class: Scheduler::RepairRemoteCollectionsScheduler
+       queue: scheduler
++    wxw_reaction_delivery_scheduler:
++      every: '5m'
++      class: Wxw::ReactionDeliveryScheduler
++      queue: scheduler
+--- a/spec/services/unfavourite_service_spec.rb
++++ b/spec/services/unfavourite_service_spec.rb
+@@ -20,15 +20,15 @@
+       end
+ 
+       context 'when the status account is a remote activitypub account' do
+-        let(:account) { Fabricate(:account, domain: 'host.example', protocol: :activitypub) }
++        let(:account) { Fabricate(:account, domain: 'host.example', protocol: :activitypub, inbox_url: 'https://host.example/inbox') }
+ 
+-        it 'destroys the favourite and sends a notification' do
++        it 'destroys the favourite and sends an Undo', :inline_jobs do
++          stub_request(:post, account.inbox_url)
+           subject.call(favourite.account, status)
+ 
+           expect { favourite.reload }
+             .to raise_error(ActiveRecord::RecordNotFound)
+-          expect(ActivityPub::DeliveryWorker)
+-            .to have_enqueued_sidekiq_job(anything, favourite.account.id, status.account.inbox_url)
++          expect(a_request(:post, account.inbox_url).with { |request| JSON.parse(request.body)['type'] == 'Undo' }).to have_been_made.once
+         end
+       end
+     end
+--- a/app/controllers/api/base_controller.rb
++++ b/app/controllers/api/base_controller.rb
+@@ -16,6 +16,7 @@
+   before_action :require_authenticated_user!, if: :disallow_unauthenticated_api_access?
+   before_action :require_not_suspended!
+ 
++  after_action -> { Wxw::ReactionReaders.flush { current_user&.account_id } if response.successful? }
+   vary_by 'Authorization'
+ 
+   protect_from_forgery with: :null_session
+--- a/app/lib/status_cache_hydrator.rb
++++ b/app/lib/status_cache_hydrator.rb
+@@ -17,11 +17,15 @@
+ 
+     # We take advantage of the fact that some relationships can only occur with an original status, not
+     # the reblog that wraps it, so we can assume that some values are always false
++    payload = payload.dup
+     if payload[:reblog]
++      payload[:reblog] = payload[:reblog].dup
+       hydrate_reblog_payload(payload, account, nested:)
+     else
+       hydrate_non_reblog_payload(payload, account, nested:)
+     end
++    Wxw::ReactionReaders.flush { account.id } unless nested
++    payload
+   end
+ 
+   private
+@@ -66,7 +70,26 @@
+       )
+     end
+ 
++    include_reactions = !nested && (!status.hidden? || StatusPolicy.new(account, status).show?)
++    if include_reactions
++      counters = Wxw::StatusReactionCount.where(status_id: status.id)
++      # The MVCC row identity changes even when a group returns to the same count.
++      queries << counters.select("md5(string_agg(name || ':' || count::text || ':' || xmin::text, ',' ORDER BY name))").arel.as('wxw_counter_key')
++      queries << Arel.sql("#{Wxw::StatusReactionCount::SNAPSHOT_ORDER} AS wxw_reaction_seq")
++    end
++
+     flags = Status.connection.select_one(Arel::SelectManager.new.project(queries))
++
++    payload.except!(:wxw_reactions, :wxw_reaction_seq, :wxw_legacy_favourite)
++    if include_reactions
++      snapshot = Wxw::StatusReaction.for_fan_out(status.id, account.id, flags)
++      if snapshot
++        payload[:wxw_reactions] = snapshot.fetch(:reactions)
++        payload[:wxw_reaction_seq] = snapshot.fetch(:seq)
++        payload[:wxw_legacy_favourite] = true if snapshot[:legacy_favourite]
++        Wxw::ReactionReaders.observe(status, account.id)
++      end
++    end
+ 
+     payload[:favourited] = flags['favourited']
+     payload[:reblogged]  = flags['reblogged']
+@@ -95,7 +118,7 @@
+     payload[:card][:missing_attribution] = status.preview_card.unverified_author_account_id == account.id if payload[:card]
+ 
+     # Nested statuses are more likely to have a stale cache
+-    fill_status_stats(payload, status) if nested
++    fill_status_stats(payload, status) unless fresh
+ 
+     hydrate_account(payload[:account], account)
+   end
+--- a/app/lib/inline_renderer.rb
++++ b/app/lib/inline_renderer.rb
+@@ -29,7 +29,9 @@
+   end
+ 
+   def self.render(object, current_account, template)
+-    new(object, current_account, template).render
++    new(object, current_account, template).render.tap do
++      Wxw::ReactionReaders.flush { current_account.id } if current_account
++    end
+   end
+ 
+   private

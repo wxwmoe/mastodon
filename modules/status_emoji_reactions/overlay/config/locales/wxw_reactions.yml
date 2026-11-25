@@ -1,0 +1,70 @@
+en:
+  wxw_reactions:
+    tray: "Emoji palette"
+    order:
+      label: "Reaction bar order"
+      hint: "Auto shows the most-used reactions first. Ties follow arrival order."
+      auto: "Auto"
+      arrival: "Arrival order"
+      count: "By count"
+      available: "Available first"
+  simple_form:
+    hints:
+      defaults:
+        setting_emoji_style: "Auto uses Twemoji when available and falls back to native emoji."
+ja:
+  wxw_reactions:
+    tray: "絵文字パレット"
+    order:
+      label: "リアクションの並び順"
+      hint: "自動ではリアクション数の多い順に表示し、同数の場合は到着順に並べます。"
+      auto: "自動"
+      arrival: "到着順"
+      count: "件数順"
+      available: "使用可能なものを優先"
+  simple_form:
+    hints:
+      defaults:
+        setting_emoji_style: "自動では Twemoji を優先し、画像がない場合は端末の絵文字を使用します。"
+zh-CN:
+  wxw_reactions:
+    tray: "表情符号托盘"
+    order:
+      label: "表情回应栏排序"
+      hint: "自动优先展示计数靠前的回应，同计数下按到达排序。"
+      auto: "自动"
+      arrival: "到达序"
+      count: "计数序"
+      available: "可用优先"
+  simple_form:
+    hints:
+      defaults:
+        setting_emoji_style: "自动优先使用 Twemoji，没有对应图片时使用原生。"
+zh-HK:
+  wxw_reactions:
+    tray: "表情符號托盤"
+    order:
+      label: "表情回應欄排序"
+      hint: "自動優先顯示計數較高的回應，計數相同時按到達順序排列。"
+      auto: "自動"
+      arrival: "到達序"
+      count: "計數序"
+      available: "可用優先"
+  simple_form:
+    hints:
+      defaults:
+        setting_emoji_style: "自動優先使用 Twemoji，沒有對應圖片時使用原生。"
+zh-TW:
+  wxw_reactions:
+    tray: "表情符號托盤"
+    order:
+      label: "表情回應欄排序"
+      hint: "自動優先顯示計數較高的回應，計數相同時按到達順序排列。"
+      auto: "自動"
+      arrival: "到達序"
+      count: "計數序"
+      available: "可用優先"
+  simple_form:
+    hints:
+      defaults:
+        setting_emoji_style: "自動優先使用 Twemoji，沒有對應圖片時使用原生。"

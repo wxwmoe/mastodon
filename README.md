@@ -21,6 +21,7 @@ Mastodon patches used on wxw.moe.
 | [install_themes](modules/install_themes/module.conf) | 安装 Bird UI、Tangerine Neue 和桜主题 | [Mastodon Bird UI][4]、[Tangerine Neue][5] |
 | [custom_emoji_preview](modules/custom_emoji_preview/module.conf) | 表情焦点、触摸放大，标签选择器加大 | — |
 | [custom_emoji_packs](modules/custom_emoji_packs/module.conf) | 表情包选单、表情收藏 | 数据库前置迁移 |
+| [status_emoji_reactions](modules/status_emoji_reactions/module.conf) | Misskey 表情回应、专用托盘 | `custom_emoji_packs`；[模块说明](modules/status_emoji_reactions/README.md) |
 | [status_settings](modules/status_settings/module.conf) | 嘟文标记扩展，存放各类额外参数 | 数据库前置迁移 |
 | [status_highlight](modules/status_highlight/module.conf) | 富文本嘟文代码高亮 | [Shiki][7] |
 | [status_misskey_mfm](modules/status_misskey_mfm/module.conf) | 支持 MFM 嘟文、动画及联邦收发 | `status_rich_text`；[模块说明](modules/status_misskey_mfm/README.md) |

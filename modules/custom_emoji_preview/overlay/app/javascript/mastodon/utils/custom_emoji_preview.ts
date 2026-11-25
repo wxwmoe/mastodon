@@ -95,7 +95,7 @@ function getPreviewSource(target: EventTarget | null) {
     !target.classList.contains('custom-emoji') ||
     // Both web renderers use plain font-size spans for MFM x2, x3 and x4.
     target.closest(
-      '.emoji-mart, .wxw-mfm-blur[data-revealed="false"], [data-wxw-emoji-preview="mfm"] span[style^="font-size:"]',
+      '.emoji-mart, [data-wxw-emoji-preview="off"], .wxw-mfm-blur[data-revealed="false"], [data-wxw-emoji-preview="mfm"] span[style^="font-size:"]',
     ) !== null
   ) {
     return null;

@@ -1,0 +1,866 @@
+--- a/app/javascript/mastodon/features/compose/components/emoji_picker_dropdown.jsx
++++ b/app/javascript/mastodon/features/compose/components/emoji_picker_dropdown.jsx
+@@ -13,2 +13,3 @@
+ import { injectIntl } from '@/mastodon/components/intl';
++import { ReactionSkinTones } from '@/mastodon/features/emoji/wxw_reaction_skin_tones';
+ import { Popover } from '@/mastodon/components/popover';
+@@ -254,2 +255,3 @@
++    const TonePicker = this.props.menuHeader ? ReactionSkinTones : ModifierPicker;
+     const picker = (
+       <div className={classNames('emoji-picker-dropdown__menu', { selecting: modifierOpen })} style={style} ref={this.setRef}>
+@@ -275,3 +277,3 @@
+-        <ModifierPicker
++        <TonePicker
+           active={modifierOpen}
+           modifier={skinTone}
+--- a/app/javascript/mastodon/components/status_action_bar/index.jsx
++++ b/app/javascript/mastodon/components/status_action_bar/index.jsx
+@@ -15,6 +15,7 @@
+ import ReplyAllIcon from '@/material-icons/400-24px/reply_all.svg?react';
+ import StarIcon from '@/material-icons/400-24px/star-fill.svg?react';
+ import StarBorderIcon from '@/material-icons/400-24px/star.svg?react';
++import { StatusReactionPicker, StatusReactionRow } from '@/mastodon/features/emoji/wxw_reactions';
+ import { identityContextPropShape, withIdentity } from 'mastodon/identity_context';
+ import { PERMISSION_MANAGE_USERS, PERMISSION_MANAGE_FEDERATION } from 'mastodon/permissions';
+ import { WithRouterPropTypes } from 'mastodon/utils/react_router';
+@@ -391,6 +392,8 @@
+     const shouldShowQuoteRemovalHint = isQuotingMe && contextType === 'notifications';
+ 
+     return (
++      <>
++      <StatusReactionRow id={status.get('id')} acct={status.getIn(['account', 'acct'])} onLogin={this.handleFavouriteClick} />
+       <div className='status__action-bar'>
+         <div className='status__action-bar__button-wrapper'>
+           <IconButton className='status__action-bar__button' title={replyTitle} icon={isReply ? 'reply' : replyIcon} iconComponent={isReply ? ReplyIcon : replyIconComponent} onClick={this.handleReplyClick} counter={status.get('replies_count')} />
+@@ -399,7 +402,9 @@
+           <BoostButton statusId={status.get('id')} counters={withCounters} />
+         </div>
+         <div className='status__action-bar__button-wrapper'>
+-          <IconButton className='status__action-bar__button star-icon' animate active={status.get('favourited')} title={favouriteTitle} icon='star' iconComponent={status.get('favourited') ? StarIcon : StarBorderIcon} onClick={this.handleFavouriteClick} counter={withCounters ? status.get('favourites_count') : undefined} />
++          <StatusReactionPicker id={status.get('id')}>
++            <IconButton className='status__action-bar__button star-icon wxw-reaction-add' animate active={status.get('favourited')} title={favouriteTitle} icon='star' iconComponent={status.get('favourited') ? StarIcon : StarBorderIcon} onClick={this.handleFavouriteClick} counter={withCounters ? status.get('favourites_count') : undefined} />
++          </StatusReactionPicker>
+         </div>
+         <div className='status__action-bar__button-wrapper'>
+           <IconButton className='status__action-bar__button bookmark-icon' disabled={!signedIn} active={status.get('bookmarked')} title={bookmarkTitle} icon='bookmark' iconComponent={status.get('bookmarked') ? BookmarkIcon : BookmarkBorderIcon} onClick={this.handleBookmarkClick} />
+@@ -427,6 +432,7 @@
+           )}
+         </RemoveQuoteHint>
+       </div>
++      </>
+     );
+   }
+ 
+--- a/app/javascript/mastodon/features/emoji/mode.ts
++++ b/app/javascript/mastodon/features/emoji/mode.ts
+@@ -114,7 +114,6 @@
+   return compareFeatures(feature1, feature2);
+ }
+ 
+-const EMOJI_VERSION_TEST_EMOJI = '🫩'; // face with bags under eyes, from Unicode 16.0.
+ const EMOJI_FLAG_TEST_EMOJI = '🇨🇭';
+ 
+ export function determineEmojiMode(style: string): EmojiMode {
+@@ -125,36 +124,7 @@
+     }
+     return EMOJI_MODE_NATIVE;
+   }
+-  if (style === EMOJI_MODE_TWEMOJI) {
+-    return EMOJI_MODE_TWEMOJI;
+-  }
+-
+-  // Auto style so determine based on browser capabilities.
+-  if (shouldUseTwemoji()) {
+-    return EMOJI_MODE_TWEMOJI;
+-  } else if (shouldReplaceFlags()) {
+-    return EMOJI_MODE_NATIVE_WITH_FLAGS;
+-  }
+-  return EMOJI_MODE_NATIVE;
+-}
+-
+-export function shouldUseTwemoji(): boolean {
+-  if (typeof window === 'undefined') {
+-    return false;
+-  }
+-  try {
+-    // Test a known color emoji to see if 15.1 is supported.
+-    return !testEmojiSupport(EMOJI_VERSION_TEST_EMOJI);
+-  } catch (err: unknown) {
+-    // If an error occurs, fall back to Twemoji to be safe.
+-    if (isDevelopment()) {
+-      console.warn(
+-        'Emoji rendering test failed, defaulting to Twemoji. Error:',
+-        err,
+-      );
+-    }
+-    return true;
+-  }
++  return EMOJI_MODE_TWEMOJI;
+ }
+ 
+ // Based on https://github.com/talkjs/country-flag-emoji-polyfill/blob/master/src/index.ts#L19
+--- a/app/javascript/mastodon/features/emoji/render.ts
++++ b/app/javascript/mastodon/features/emoji/render.ts
+@@ -4,7 +4,8 @@
+   EMOJI_TYPE_UNICODE,
+   EMOJI_TYPE_CUSTOM,
+ } from './constants';
+-import { emojiToInversionClassName, unicodeHexToUrl } from './normalize';
++import artwork from './emoji_map.json';
++import { emojiToInversionClassName, unicodeHexToUrl, unicodeToTwemojiHex } from './normalize';
+ import type {
+   EmojiAppState,
+   EmojiLoadedState,
+@@ -24,6 +25,7 @@
+ } from './utils';
+ 
+ const log = emojiLogger('render');
++const bundledTwemoji = new Set<string>(Object.values(artwork));
+ 
+ type TokenizedText = (string | EmojiState)[];
+ 
+@@ -238,6 +240,7 @@
+  */
+ export function shouldRenderImage(state: EmojiState, mode: EmojiMode): boolean {
+   if (state.type === EMOJI_TYPE_UNICODE) {
++    if (isStateLoaded(state) && !bundledTwemoji.has(unicodeToTwemojiHex(state.data.hexcode))) return false;
+     // If the mode is native or native with flags for non-flag emoji
+     // we can just append the text node directly.
+     if (
+--- a/app/javascript/mastodon/features/home_timeline/components/announcements/reactions.tsx
++++ b/app/javascript/mastodon/features/home_timeline/components/announcements/reactions.tsx
+@@ -4,16 +4,15 @@
+ import classNames from 'classnames';
+ 
+ import type { AnimatedProps } from '@react-spring/web';
+-import { animated, useTransition } from '@react-spring/web';
++import { animated } from '@react-spring/web';
+ 
+ import { addReaction, removeReaction } from '@/mastodon/actions/announcements';
+ import type { ApiAnnouncementReactionJSON } from '@/mastodon/api_types/announcements';
+ import { AnimatedNumber } from '@/mastodon/components/animated_number';
++import { useReactionTransitions } from '@/mastodon/features/emoji/wxw_reaction_transitions';
++import { ReactionPicker, rememberReaction } from '@/mastodon/features/emoji/wxw_reactions';
+ import { ReactionImage } from '@/mastodon/features/emoji/wxw_reaction_image';
+-import { Icon } from '@/mastodon/components/icon';
+-import EmojiPickerDropdown from '@/mastodon/features/compose/containers/emoji_picker_dropdown_container';
+ import { useAppDispatch } from '@/mastodon/store';
+-import AddIcon from '@/material-icons/400-24px/add.svg?react';
+ 
+ export const ReactionsBar: FC<{
+   reactions: ApiAnnouncementReactionJSON[];
+@@ -26,28 +25,17 @@
+ 
+   const dispatch = useAppDispatch();
+   const handleEmojiPick = useCallback(
+-    (emoji: { native: string }) => {
+-      dispatch(addReaction(id, emoji.native.replaceAll(/:/g, '')));
++    (row: { name: string; url?: string; static_url?: string }) => {
++      return dispatch(addReaction(id, row.name, row));
+     },
+     [dispatch, id],
+   );
+ 
+-  const transitions = useTransition(visibleReactions, {
+-    from: {
+-      scale: 0,
+-    },
+-    enter: {
+-      scale: 1,
+-    },
+-    leave: {
+-      scale: 0,
+-    },
+-    keys: visibleReactions.map((x) => x.name),
+-  });
++  const transitions = useReactionTransitions(visibleReactions);
+ 
+   return (
+     <div
+-      className={classNames('reactions-bar', {
++      className={classNames('reactions-bar', 'wxw-announcement-reactions', {
+         'reactions-bar--empty': visibleReactions.length === 0,
+       })}
+     >
+@@ -61,10 +49,7 @@
+       ))}
+ 
+       {visibleReactions.length < 8 && (
+-        <EmojiPickerDropdown
+-          onPickEmoji={handleEmojiPick}
+-          button={<Icon id='plus' icon={AddIcon} />}
+-        />
++        <ReactionPicker onPick={handleEmojiPick} />
+       )}
+     </div>
+   );
+@@ -80,9 +65,11 @@
+     if (reaction.me) {
+       dispatch(removeReaction(id, reaction.name));
+     } else {
+-      dispatch(addReaction(id, reaction.name));
++      void dispatch(addReaction(id, reaction.name, reaction)).then((added) => {
++        if (added) dispatch(rememberReaction(reaction));
++      });
+     }
+-  }, [dispatch, id, reaction.me, reaction.name]);
++  }, [dispatch, id, reaction]);
+ 
+   return (
+     <animated.button
+--- a/app/javascript/mastodon/features/notifications/components/notification.jsx
++++ b/app/javascript/mastodon/features/notifications/components/notification.jsx
+@@ -16,6 +16,7 @@
+ import PersonIcon from '@/material-icons/400-24px/person-fill.svg?react';
+ import PersonAddIcon from '@/material-icons/400-24px/person_add-fill.svg?react';
+ import RepeatIcon from '@/material-icons/400-24px/repeat.svg?react';
++import { ReactionLabel, singleReactionMessage } from '@/mastodon/features/emoji/wxw_notification_reactions';
+ import StarIcon from '@/material-icons/400-24px/star-fill.svg?react';
+ import { Account } from 'mastodon/components/account';
+ import { LinkedDisplayName } from '@/mastodon/components/display_name';
+@@ -181,15 +182,21 @@
+ 
+   renderFavourite (notification, link) {
+     const { intl, unread } = this.props;
+-
+-    return (
+-      <Hotkeys handlers={this.getHandlers()}>
+-        <div className={classNames('notification notification-favourite focusable', { unread })} tabIndex={0} aria-label={notificationForScreenReader(intl, intl.formatMessage(messages.favourite, { name: notification.getIn(['account', 'acct']) }), notification.get('created_at'))}>
++    const reaction = notification.get('wxw_reaction')?.toJS();
++    const direct = this.props.status?.get('visibility') === 'direct';
++    const account = notification.getIn(['account', 'acct']);
++    const label = reaction
++      ? intl.formatMessage(singleReactionMessage, { name: account, emoji: reaction.name, private: direct ? 'yes' : 'no' })
++      : intl.formatMessage(messages.favourite, { name: account });
++
++    return (
++      <Hotkeys handlers={this.getHandlers()}>
++        <div className={classNames('notification notification-favourite focusable', { unread })} tabIndex={0} aria-label={notificationForScreenReader(intl, label, notification.get('created_at'))}>
+           <div className='notification__message'>
+             <Icon id='star' icon={StarIcon} className='star-icon' />
+ 
+             <span title={notification.get('created_at')}>
+-              <FormattedMessage id='notification.favourite' defaultMessage='{name} favorited your post' values={{ name: link }} />
++              {reaction ? <ReactionLabel name={link} reaction={reaction} direct={direct} /> : <FormattedMessage id='notification.favourite' defaultMessage='{name} favorited your post' values={{ name: link }} />}
+             </span>
+           </div>
+ 
+--- a/app/javascript/mastodon/features/notifications_v2/components/notification_favourite.tsx
++++ b/app/javascript/mastodon/features/notifications_v2/components/notification_favourite.tsx
+@@ -1,3 +1,4 @@
++import { ReactionActors, ReactionGroupLabel, ReactionLabel } from '@/mastodon/features/emoji/wxw_notification_reactions';
+ import { FormattedMessage } from 'react-intl';
+ 
+ import { Link } from 'react-router-dom';
+@@ -76,16 +77,28 @@
+     (state) => state.statuses.getIn([statusId, 'visibility']) === 'direct',
+   );
+ 
++  const samples = notification.sampleAccountIds;
++  const reactions = notification.wxw_reactions;
++  const found = samples.filter(id => reactions?.[id]);
++  let renderLabel = isPrivateMention ? privateLabelRenderer : labelRenderer;
++  if (reactions && found.length) {
++    const first = reactions[found[0]!];
++    renderLabel = (name, total, href) => total === 1 && first
++      ? <ReactionLabel name={name} reaction={first} direct={isPrivateMention} />
++      : <ReactionGroupLabel name={name} total={total} href={href} mixed={found.length < total} direct={isPrivateMention} />;
++  }
++
+   return (
+     <NotificationGroupWithStatus
+       type='favourite'
++      additionalContent={reactions && found.length > 0 && notification.notifications_count > 1 ? <ReactionActors ids={found} reactions={reactions} /> : undefined}
+       icon={StarIcon}
+       iconId='star'
+       accountIds={notification.sampleAccountIds}
+       statusId={notification.statusId}
+       timestamp={notification.latest_page_notification_at}
+       count={notification.notifications_count}
+-      labelRenderer={isPrivateMention ? privateLabelRenderer : labelRenderer}
++      labelRenderer={renderLabel}
+       labelSeeMoreHref={
+         statusAccount ? `/@${statusAccount}/${statusId}/favourites` : undefined
+       }
+--- a/app/javascript/mastodon/features/status/components/action_bar.jsx
++++ b/app/javascript/mastodon/features/status/components/action_bar.jsx
+@@ -13,6 +13,7 @@
+ import ReplyAllIcon from '@/material-icons/400-24px/reply_all.svg?react';
+ import StarIcon from '@/material-icons/400-24px/star-fill.svg?react';
+ import StarBorderIcon from '@/material-icons/400-24px/star.svg?react';
++import { StatusReactionPicker } from '@/mastodon/features/emoji/wxw_reactions';
+ import { injectIntl } from '@/mastodon/components/intl';
+ import { identityContextPropShape, withIdentity } from 'mastodon/identity_context';
+ import { PERMISSION_MANAGE_USERS, PERMISSION_MANAGE_FEDERATION } from 'mastodon/permissions';
+@@ -336,7 +337,11 @@
+         <div className='detailed-status__button'>
+           <BoostButton statusId={status.get('id')} />
+         </div>
+-        <div className='detailed-status__button'><IconButton className='star-icon' animate active={status.get('favourited')} title={favouriteTitle} icon='star' iconComponent={status.get('favourited') ? StarIcon : StarBorderIcon} onClick={this.handleFavouriteClick} /></div>
++        <div className='detailed-status__button'>
++          <StatusReactionPicker id={status.get('id')}>
++            <IconButton className='star-icon wxw-reaction-add' animate active={status.get('favourited')} title={favouriteTitle} icon='star' iconComponent={status.get('favourited') ? StarIcon : StarBorderIcon} onClick={this.handleFavouriteClick} />
++          </StatusReactionPicker>
++        </div>
+         <div className='detailed-status__button'><IconButton className='bookmark-icon' disabled={!signedIn} active={status.get('bookmarked')} title={bookmarkTitle} icon='bookmark' iconComponent={status.get('bookmarked') ? BookmarkIcon : BookmarkBorderIcon} onClick={this.handleBookmarkClick} /></div>
+ 
+         <div className='detailed-status__action-bar-dropdown'>
+--- a/app/javascript/mastodon/features/status/components/detailed_status.tsx
++++ b/app/javascript/mastodon/features/status/components/detailed_status.tsx
+@@ -49,6 +49,7 @@
+   onOpenMedia?: (status: any, index: number, lang: string) => void;
+   onOpenVideo?: (status: any, lang: string, options: VideoModalOptions) => void;
+   onTranslate?: (status: any) => void;
++  reactions?: React.ReactNode;
+   measureHeight?: boolean;
+   onHeightChange?: () => void;
+   domain: string;
+@@ -65,6 +66,7 @@
+   onOpenMedia,
+   onOpenVideo,
+   onTranslate,
++  reactions,
+   measureHeight,
+   onHeightChange,
+   domain,
+@@ -529,6 +531,8 @@
+             </div>
+           )}
+ 
++          {reactions}
++
+           <div className='detailed-status__meta__line'>
+             {reblogLink}
+             {reblogLink && <>·</>}
+--- a/app/javascript/mastodon/features/status/index.jsx
++++ b/app/javascript/mastodon/features/status/index.jsx
+@@ -68,6 +68,8 @@
+ import Column from '../ui/components/column';
+ import { attachFullscreenListener, detachFullscreenListener, isFullscreen } from '../ui/util/fullscreen';
+ 
++import { StatusReactionRow } from '../emoji/wxw_reactions';
++
+ import ActionBar from './components/action_bar';
+ import { DetailedStatus } from './components/detailed_status';
+ import { RefreshController } from './components/refresh_controller';
+@@ -596,6 +598,14 @@
+                 <DetailedStatus
+                   key={`details-${status.get('id')}`}
+                   status={status}
++                  reactions={(
++                    <StatusReactionRow
++                      id={status.get('id')}
++                      detailed
++                      focusReactions={this.props.location.hash === '#reactions'}
++                      onLogin={() => this.handleFavouriteClick(status)}
++                    />
++                  )}
+                   onOpenVideo={this.handleOpenVideo}
+                   onOpenMedia={this.handleOpenMedia}
+                   onToggleHidden={this.handleToggleHidden}
+--- a/app/javascript/mastodon/stream.js
++++ b/app/javascript/mastodon/stream.js
+@@ -8,6 +8,16 @@
+  * @type {WebSocketClient | undefined}
+  */
+ let sharedConnection;
++
++/** @type {object | undefined} */
++let userSession;
++export const getWxwUserStreamSession = () =>
++  sharedConnection?.readyState === WebSocketClient.OPEN ? userSession : undefined;
++
++/** @param {string} frame */
++export const sendWxwReactionFrame = frame => {
++  if (sharedConnection?.readyState === WebSocketClient.OPEN) sharedConnection.send(frame);
++};
+ 
+ /**
+  * @typedef Subscription
+@@ -60,11 +70,12 @@
+ 
+   subscriptionCounters[key] = subscriptionCounters[key] || 0;
+ 
+-  if (subscriptionCounters[key] === 0) {
++  if (subscriptionCounters[key] === 0 && channelName !== 'wxw:reactions') {
+     // @ts-expect-error
+     sharedConnection.send(JSON.stringify({ type: 'subscribe', stream: channelName, ...params }));
+   }
+ 
++  if (channelName === 'user' && subscriptionCounters[key] === 0) userSession = {};
+   subscriptionCounters[key] += 1;
+   onConnect();
+ };
+@@ -78,12 +89,16 @@
+   subscriptionCounters[key] = subscriptionCounters[key] || 1;
+ 
+   // @ts-expect-error
+-  if (subscriptionCounters[key] === 1 && sharedConnection.readyState === WebSocketClient.OPEN) {
++  if (subscriptionCounters[key] === 1 && channelName !== 'wxw:reactions' && sharedConnection.readyState === WebSocketClient.OPEN) {
+     // @ts-expect-error
+     sharedConnection.send(JSON.stringify({ type: 'unsubscribe', stream: channelName, ...params }));
+   }
+ 
+   subscriptionCounters[key] -= 1;
++  if (!subscriptionCounters[key]) {
++    delete subscriptionCounters[key];
++    if (channelName === 'user') userSession = undefined;
++  }
+   onDisconnect();
+ };
+ 
+@@ -95,6 +110,7 @@
+   // @ts-expect-error
+   received(data) {
+     const { stream } = data;
++    if (!Array.isArray(stream)) return;
+ 
+     subscriptions.filter(({ channelName, params }) => {
+       const streamChannelName = stream[0];
+@@ -107,6 +123,8 @@
+ 
+       if (['hashtag', 'hashtag:local'].includes(channelName)) {
+         return channelName === streamChannelName && params.tag === streamIdentifier;
++      } else if (channelName === 'wxw:reactions') {
++        return channelName === streamChannelName;
+       } else if (channelName === 'list') {
+         return channelName === streamChannelName && params.list === streamIdentifier;
+       }
+--- a/app/javascript/mastodon/actions/streaming.js
++++ b/app/javascript/mastodon/actions/streaming.js
+@@ -1,5 +1,6 @@
+ // @ts-check
+ 
++import { receiveOwnReaction } from '../features/emoji/wxw_reaction_store';
+ import { getLocale } from '../locales';
+ import { connectStream } from '../stream';
+ 
+@@ -133,6 +134,12 @@
+           // @ts-expect-error
+           dispatch(updateAnnouncementsReaction(JSON.parse(data.payload)));
+           break;
++        case 'wxw.reactions': {
++          // @ts-expect-error
++          const { status_id, name, reactions, seq } = JSON.parse(data.payload);
++          dispatch(receiveOwnReaction(status_id, name ?? null, { reactions, seq }));
++          break;
++        }
+         case 'announcement.delete':
+           dispatch(deleteAnnouncement(data.payload));
+           break;
+--- a/app/javascript/mastodon/reducers/statuses.js
++++ b/app/javascript/mastodon/reducers/statuses.js
+@@ -31,7 +31,10 @@
+ } from '../actions/statuses';
+ import { setStatusQuotePolicy } from '../actions/statuses_typed';
+ 
+-const importStatus = (state, status) => state.set(status.id, fromJS(status));
++import { reactionRead } from '../features/emoji/wxw_reaction_reads';
++import { importReactionStatus, reduceReactionStatus } from '../features/emoji/wxw_reaction_state';
++
++const importStatus = (state, status) => state.set(status.id, importReactionStatus(state.get(status.id), fromJS(status), reactionRead(status.wxw_reactions, status.id)));
+ 
+ const importStatuses = (state, statuses) =>
+   state.withMutations(mutable => statuses.forEach(status => importStatus(mutable, status)));
+@@ -102,6 +105,12 @@
+       return removeStatusStub(state, action.id);
+     }
+   }
++  case 'WXW_REACTION_SNAPSHOT':
++  case 'WXW_REACTION_UPDATE':
++  case 'WXW_REACTION_PENDING':
++  case 'WXW_REACTION_PERSONAL_CHANGED':
++  case 'WXW_REACTION_UNAVAILABLE':
++    return state.has(action.id) ? state.update(action.id, status => reduceReactionStatus(status, action)) : state;
+   case STATUS_IMPORT:
+     return importStatus(state, action.status);
+   case STATUSES_IMPORT:
+--- a/app/javascript/mastodon/api_types/statuses.ts
++++ b/app/javascript/mastodon/api_types/statuses.ts
+@@ -83,6 +83,9 @@
+ }
+ 
+ export interface ApiStatusJSON {
++  wxw_reactions?: { name: string; count: number; me?: true; url?: string; static_url?: string }[];
++  wxw_reaction_seq?: string;
++  wxw_legacy_favourite?: true;
+   id: string;
+   created_at: string;
+   in_reply_to_id?: string;
+--- a/app/javascript/mastodon/features/ui/components/columns_area.tsx
++++ b/app/javascript/mastodon/features/ui/components/columns_area.tsx
+@@ -8,10 +8,13 @@
+   useContext,
+ } from 'react';
+ 
++import { useLocation } from 'react-router-dom';
++
+ import classNames from 'classnames';
+ 
+ import type { List, Record } from 'immutable';
+ 
++import { ReactionTimeline } from '@/mastodon/features/emoji/wxw_reaction_timeline';
+ import { useAppSelector } from '@/mastodon/store';
+ import { Footer } from 'mastodon/features/custom_homepage/components/footer';
+ import { Header } from 'mastodon/features/custom_homepage/components/header';
+@@ -92,6 +95,8 @@
+     children: React.ReactElement | React.ReactElement[];
+   }
+ >(({ children, minimalShell, singleColumn }, ref) => {
++  const { pathname, search } = useLocation();
++  const route = pathname + search;
+   const renderComposePanel = !useBreakpoint('full');
+   const columns = useAppSelector(
+     (state) => state.settings.get('columns') as List<Record<Column>>,
+@@ -110,7 +115,9 @@
+             <TabsBarPortal />
+           </div>
+ 
+-          <div className='columns-area columns-area--mobile'>{children}</div>
++          <div className='columns-area columns-area--mobile'>
++            <ReactionTimeline timeline={route}>{children}</ReactionTimeline>
++          </div>
+ 
+           <Footer />
+         </div>
+@@ -133,7 +140,9 @@
+             <TabsBarPortal />
+           </div>
+ 
+-          <div className='columns-area columns-area--mobile'>{children}</div>
++          <div className='columns-area columns-area--mobile'>
++            <ReactionTimeline timeline={route}>{children}</ReactionTimeline>
++          </div>
+         </main>
+ 
+         <CollapsibleNavigationPanel />
+@@ -164,12 +173,14 @@
+               error={ErrorComponent}
+             >
+               {(SpecificComponent: FetchedComponent) => (
+-                <SpecificComponent
+-                  columnId={uuid}
+-                  params={params}
+-                  multiColumn
+-                  {...other}
+-                />
++                <ReactionTimeline timeline={column.get('params')}>
++                  <SpecificComponent
++                    columnId={uuid}
++                    params={params}
++                    multiColumn
++                    {...other}
++                  />
++                </ReactionTimeline>
+               )}
+             </Bundle>
+           </ColumnIndexContext.Provider>
+@@ -177,11 +188,13 @@
+       })}
+ 
+       <ColumnIndexContext.Provider value={columns.size}>
+-        {Children.map(children, (child) =>
+-          isValidElement<{ multiColumn?: boolean }>(child)
+-            ? cloneElement(child, { multiColumn: true })
+-            : child,
+-        )}
++        <ReactionTimeline timeline={route}>
++          {Children.map(children, (child) =>
++            isValidElement<{ multiColumn?: boolean }>(child)
++              ? cloneElement(child, { multiColumn: true })
++              : child,
++          )}
++        </ReactionTimeline>
+       </ColumnIndexContext.Provider>
+     </main>
+   );
+--- a/app/javascript/mastodon/api_types/notifications.ts
++++ b/app/javascript/mastodon/api_types/notifications.ts
+@@ -6,6 +6,7 @@
+ import type { ApiCollectionJSON } from './collections';
+ import type { ApiReportJSON } from './reports';
+ import type { ApiStatusJSON } from './statuses';
++import type { WxwReactionEmoji } from './wxw_reaction';
+ 
+ // See app/model/notification.rb
+ export const allNotificationTypes: NotificationType[] = [
+@@ -69,11 +70,13 @@
+ }
+ 
+ interface NotificationGroupWithStatusJSON extends BaseNotificationGroupJSON {
++  wxw_reactions?: Record<string, WxwReactionEmoji>;
+   type: NotificationWithStatusType;
+   status_id: string | null;
+ }
+ 
+ interface NotificationWithStatusJSON extends BaseNotificationJSON {
++  wxw_reaction?: WxwReactionEmoji;
+   type: NotificationWithStatusType;
+   status: ApiStatusJSON | null;
+ }
+--- a/app/javascript/mastodon/models/notification_group.ts
++++ b/app/javascript/mastodon/models/notification_group.ts
+@@ -1,3 +1,4 @@
++import type { WxwReactionEmoji } from '@/mastodon/api_types/wxw_reaction';
+ import type {
+   ApiAccountRelationshipSeveranceEventJSON,
+   ApiAccountWarningJSON,
+@@ -38,7 +39,7 @@
+ }
+ 
+ export type NotificationGroupFavourite =
+-  BaseNotificationWithStatus<'favourite'>;
++  BaseNotificationWithStatus<'favourite'> & { wxw_reactions?: Record<string, WxwReactionEmoji> };
+ export type NotificationGroupReblog = BaseNotificationWithStatus<'reblog'>;
+ export type NotificationGroupStatus = BaseNotificationWithStatus<'status'>;
+ export type NotificationGroupMention = BaseNotificationWithStatus<'mention'>;
+@@ -228,6 +229,12 @@
+ 
+   switch (notification.type) {
+     case 'favourite':
++      return {
++        ...group,
++        type: notification.type,
++        statusId: notification.status?.id,
++        wxw_reactions: notification.wxw_reaction && { [notification.account.id]: notification.wxw_reaction },
++      };
+     case 'reblog':
+     case 'status':
+     case 'mention':
+--- a/app/javascript/mastodon/reducers/notifications.js
++++ b/app/javascript/mastodon/reducers/notifications.js
+@@ -14,6 +14,7 @@
+   id: notification.id,
+   type: notification.type,
+   account: notification.account.id,
++  wxw_reaction: notification.wxw_reaction && fromJS(notification.wxw_reaction),
+   created_at: notification.created_at,
+   status: notification.status ? notification.status.id : null,
+   report: notification.report ? fromJS(notification.report) : null,
+--- a/app/javascript/mastodon/reducers/notification_groups.ts
++++ b/app/javascript/mastodon/reducers/notification_groups.ts
+@@ -91,6 +91,9 @@
+           (id) => !accountIds.includes(id),
+         );
+ 
++        if (group.type === 'favourite') {
++          for (const id of accountIds) delete group.wxw_reactions?.[id];
++        }
+         const newLength = group.sampleAccountIds.length;
+         const removed = previousLength - newLength;
+ 
+@@ -249,6 +252,14 @@
+       mergeGapsAround(groups, existingGroupIndex);
+ 
+       groups.unshift(existingGroup);
++    }
++    if (existingGroup?.type === 'favourite' && notification.type === 'favourite') {
++      const id = notification.account.id;
++      if (notification.wxw_reaction) (existingGroup.wxw_reactions ??= {})[id] = notification.wxw_reaction;
++      else delete existingGroup.wxw_reactions?.[id];
++      for (const actor of Object.keys(existingGroup.wxw_reactions ?? {})) {
++        if (!existingGroup.sampleAccountIds.includes(actor)) delete existingGroup.wxw_reactions?.[actor];
++      }
+     }
+   } else {
+     // We have not found an existing group, create a new one
+@@ -537,9 +548,19 @@
+                 if (group.partial) {
+                   group.notifications_count +=
+                     existingGroup.notifications_count;
++                  if (group.type === 'favourite' && existingGroup.type === 'favourite') {
++                    for (const [actor, reaction] of Object.entries(existingGroup.wxw_reactions ?? {})) {
++                      if (!group.sampleAccountIds.includes(actor)) (group.wxw_reactions ??= {})[actor] = reaction;
++                    }
++                  }
+                   group.sampleAccountIds = group.sampleAccountIds
+                     .concat(existingGroup.sampleAccountIds)
+                     .slice(0, NOTIFICATIONS_GROUP_MAX_AVATARS);
++                  if (group.type === 'favourite') {
++                    for (const actor of Object.keys(group.wxw_reactions ?? {})) {
++                      if (!group.sampleAccountIds.includes(actor)) delete group.wxw_reactions?.[actor];
++                    }
++                  }
+                 }
+                 state.groups.splice(existingGroupIndex, 1);
+               }
+--- a/app/javascript/mastodon/initial_state.ts
++++ b/app/javascript/mastodon/initial_state.ts
+@@ -49,4 +49,5 @@
+   terms_of_service_enabled: boolean;
+   emoji_style?: string;
++  wxw_reaction_order?: 'auto' | 'arrival' | 'count' | 'available';
+   wrapstodon?: InitialStateWrapstodon | null;
+ }
+--- a/app/javascript/mastodon/service_worker/caching.ts
++++ b/app/javascript/mastodon/service_worker/caching.ts
+@@ -3,4 +3,11 @@
+ 
+ import { DAY } from '../utils/time';
++
++import {
++  isPickerTone,
++  isReactionTrayRequest,
++  reactionTrayCache,
++  revalidateReactionTray,
++} from './wxw_reaction_tray';
+ 
+ const CACHE_NAME_PREFIX = 'mastodon-';
+@@ -20,4 +27,16 @@
+ 
+   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
++    return;
++  }
++
++  if (isReactionTrayRequest(event.request, url)) {
++    event.respondWith(revalidateReactionTray(event.request));
++    return;
++  }
++  if (isPickerTone(event.request, url)) {
++    event.respondWith(
++      cacheFirst({ event, name: 'wxw-picker-tones', ttl: DAY * 7, max: 6 })
++        .catch(() => fetch(event.request)),
++    );
+     return;
+   }
+@@ -65,6 +84,6 @@
+   const networkResponse = await fetch(request);
+ 
+-  // For opaque responses, the status will be zero so we can't clone them.
+-  if (networkResponse.status !== 0) {
++  // Only keep successfully downloaded assets.
++  if (networkResponse.ok) {
+     // Clone request with a custom header to store timestamp.
+     const cloneHeaders = new Headers(networkResponse.headers);
+@@ -142,4 +161,5 @@
+     const cache = await openWebCache();
+     await cache.delete('/');
++    await caches.delete(reactionTrayCache).catch(() => false);
+   }
+ 
+--- a/app/javascript/mastodon/api.ts
++++ b/app/javascript/mastodon/api.ts
+@@ -7,6 +7,7 @@
+ import axios from 'axios';
+ import LinkHeader from 'http-link-header';
+ 
++import { parseReactionResponse, trackReactionRequests } from './features/emoji/wxw_reaction_reads';
+ import { getAccessToken } from './initial_state';
+ import ready from './ready';
+ 
+@@ -102,7 +103,7 @@
+     transformResponse: [
+       function (data: unknown) {
+         try {
+-          return JSON.parse(data as string) as unknown;
++          return parseReactionResponse(data as string, this);
+         } catch {
+           return data;
+         }
+@@ -110,6 +111,7 @@
+     ],
+   });
+ 
++  trackReactionRequests(instance);
+   instance.interceptors.response.use(
+     (response: AxiosResponse) => {
+       if (response.headers.deprecation) {
+--- a/app/javascript/mastodon/actions/timelines.js
++++ b/app/javascript/mastodon/actions/timelines.js
+@@ -2,6 +2,7 @@
+ 
+ import api, { getLinks } from 'mastodon/api';
+ import { compareId } from 'mastodon/compare_id';
++import { receiveTimelineStatuses } from 'mastodon/features/emoji/wxw_reaction_subscriptions';
+ import { usePendingItems as preferPendingItems } from 'mastodon/initial_state';
+ 
+ import { importFetchedStatus, importFetchedStatuses } from './importer';
+@@ -62,6 +63,8 @@
+       usePendingItems: preferPendingItems,
+     });
+ 
++    receiveTimelineStatuses(timeline, [status], true);
++
+     if (timeline === 'home') {
+       dispatch(submitMarkers());
+     }
+@@ -121,6 +124,7 @@
+       dispatch(importFetchedStatuses(response.data));
+       dispatch(expandTimelineSuccess(timelineId, response.data, next ? next.uri : null, response.status === 206, isLoadingRecent, isLoadingMore, isLoadingRecent && preferPendingItems));
+ 
++      receiveTimelineStatuses(timelineId, response.data);
+       if (timelineId === 'home' && !isLoadingMore && !isLoadingRecent) {
+         const now = new Date();
+         const fittingIndex = response.data.findIndex(status => now - (new Date(status.created_at)) > 4 * 3600 * 1000);
+--- a/app/javascript/mastodon/components/status_list.jsx
++++ b/app/javascript/mastodon/components/status_list.jsx
+@@ -12,6 +12,7 @@
+ import { PinnedShowAllButton } from '@/mastodon/features/account_timeline/components/pinned_statuses';
+ 
+ import { StatusQuoteManager } from '../components/status_quoted';
++import { ReactionStatusList } from '../features/emoji/wxw_reaction_timeline';
+ 
+ import { LoadGap } from './load_gap';
+ import ScrollableList from './scrollable_list';
+@@ -35,6 +36,7 @@
+     alwaysPrepend: PropTypes.bool,
+     withCounters: PropTypes.bool,
+     timelineId: PropTypes.string,
++    reactionTimeline: PropTypes.string,
+     lastId: PropTypes.string,
+     bindToDocument: PropTypes.bool,
+     statusProps: PropTypes.object,
+@@ -54,14 +56,10 @@
+   };
+ 
+   render () {
+-    const { statusIds, featuredStatusIds, onLoadMore, timelineId, statusProps, ...other }  = this.props;
++    const { statusIds, featuredStatusIds, onLoadMore, timelineId, reactionTimeline, statusProps, ...other }  = this.props;
+     const { isLoading, isPartial } = other;
+ 
+-    if (isPartial) {
+-      return <RegenerationIndicator />;
+-    }
+-
+-    let scrollableContent = (isLoading || statusIds.size > 0) ? (
++    let scrollableContent = !isPartial && (isLoading || statusIds.size > 0) ? (
+       statusIds.map((statusId, index) => {
+         switch(statusId) {
+         case TIMELINE_SUGGESTIONS:
+@@ -112,9 +110,13 @@
+     }
+ 
+     return (
+-      <ScrollableList {...other} showLoading={isLoading && statusIds.size === 0} onLoadMore={onLoadMore && this.handleLoadOlder} ref={this.setRef}>
+-        {scrollableContent}
+-      </ScrollableList>
++      <ReactionStatusList timeline={reactionTimeline ?? timelineId ?? this.props.scrollKey} statusIds={statusIds} featuredStatusIds={featuredStatusIds} bindToDocument={other.bindToDocument}>
++        {isPartial ? <RegenerationIndicator /> : (
++          <ScrollableList {...other} showLoading={isLoading && statusIds.size === 0} onLoadMore={onLoadMore && this.handleLoadOlder} ref={this.setRef}>
++            {scrollableContent}
++          </ScrollableList>
++        )}
++      </ReactionStatusList>
+     );
+   }
+ }
+--- a/app/javascript/mastodon/features/account_timeline/index.tsx
++++ b/app/javascript/mastodon/features/account_timeline/index.tsx
+@@ -129,6 +129,7 @@
+         emptyMessage={<EmptyMessage accountId={accountId} />}
+         bindToDocument={!multiColumn}
+         timelineId='account'
++        reactionTimeline={forceEmptyState ? undefined : key}
+         withCounters
+         className={classNames(classes.statusWrapper)}
+         statusProps={{ headerRenderFn: renderPinnedStatusHeader }}
+--- a/app/javascript/mastodon/features/quotes/index.tsx
++++ b/app/javascript/mastodon/features/quotes/index.tsx
+@@ -131,6 +131,7 @@
+ 
+       <StatusList
+         scrollKey='quotes_timeline'
++        reactionTimeline={`quotes:${statusId}`}
+         statusIds={statusIds}
+         onLoadMore={handleLoadMore}
+         hasMore={hasMore}

@@ -1,4 +1,7 @@
 create_table "wxw_emoji_packs", force: :cascade do |t|
+  t.boolean "reaction_tray", default: false, null: false
+  t.index ["user_id"], name: "one_wxw_reaction_tray_per_user", unique: true, where: "reaction_tray"
+  t.check_constraint "NOT reaction_tray OR user_id IS NOT NULL", name: "wxw_reaction_tray_owner"
   t.datetime "created_at", null: false
   t.bigint "custom_emoji_category_id"
   t.boolean "default_enabled", default: false, null: false
@@ -26,6 +29,17 @@ create_table "wxw_emoji_favorites", force: :cascade do |t|
   t.index ["user_id", "custom_emoji_id"], name: "index_wxw_emoji_favorites_on_user_id_and_custom_emoji_id", unique: true
 end
 
+create_table "wxw_emoji_reactions", force: :cascade do |t|
+  t.bigint "pack_id", null: false
+  t.bigint "custom_emoji_id"
+  t.string "name"
+  t.integer "position", null: false
+  t.check_constraint "num_nonnulls(custom_emoji_id, name) = 1", name: "wxw_emoji_reaction_one_member"
+  t.index ["pack_id", "position", "id"], name: "wxw_emoji_reactions_in_order"
+  t.index ["custom_emoji_id", "pack_id"], name: "wxw_emoji_reactions_unique_custom", unique: true, where: "custom_emoji_id IS NOT NULL"
+  t.index ["pack_id", "name"], name: "wxw_emoji_reactions_unique_native", unique: true, where: "name IS NOT NULL"
+end
+
 create_table "wxw_emoji_sections", force: :cascade do |t|
   t.datetime "created_at", null: false
   t.string "name", default: "", null: false
@@ -47,3 +61,5 @@ add_foreign_key "wxw_emoji_packs", "custom_emojis", column: "featured_emoji_id",
 add_foreign_key "wxw_emoji_favorites", "wxw_emoji_packs", column: "pack_id", on_delete: :cascade
 add_foreign_key "wxw_emoji_favorites", "custom_emojis", on_delete: :cascade
 add_foreign_key "wxw_emoji_favorites", "users", on_delete: :cascade
+add_foreign_key "wxw_emoji_reactions", "wxw_emoji_packs", column: "pack_id", on_delete: :cascade
+add_foreign_key "wxw_emoji_reactions", "custom_emojis", on_delete: :cascade

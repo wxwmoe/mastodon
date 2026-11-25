@@ -1,0 +1,439 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe 'Status emoji reactions' do
+  let(:user) { Fabricate(:user) }
+  let(:token) { Fabricate(:accessible_access_token, resource_owner_id: user.id, scopes: 'read write') }
+  let(:headers) { { 'Authorization' => "Bearer #{token.token}" } }
+  let(:status) { Fabricate(:status, account: Fabricate(:user).account) }
+  let(:path) { "/api/v1/wxw/statuses/#{status.id}/reactions" }
+
+  def named(emoji)
+    "#{path}/#{ERB::Util.url_encode(emoji)}"
+  end
+
+  it 'renews restricted reader sets only from authorized summaries, including standard status responses' do
+    owner = Fabricate(:user).account
+    follower_post = Fabricate(:status, account: owner, visibility: :private)
+    direct = Fabricate(:status, account: owner, visibility: :direct)
+    Fabricate(:mention, account: user.account, status: direct)
+    user.account.follow!(owner)
+    hidden = Fabricate(:status, account: owner, visibility: :direct)
+    keys = [follower_post, direct, hidden, status].map { |s| "wxw:reactions:readers:#{s.id}" }
+    get "/api/v1/statuses/#{follower_post.id}", headers: headers
+    expect(response).to have_http_status(:success)
+    RedisConnection.with do |redis|
+      expect(redis.zrange(keys[0], 0, -1)).to eq([user.account_id.to_s])
+      expect(redis.ttl(keys[0])).to be_between(3590, 3600)
+      redis.del(keys[0])
+    end
+    get "/api/v1/wxw/statuses/#{direct.id}/reactions", headers: headers
+    expect(response).to have_http_status(:success)
+    get "/api/v1/wxw/statuses/#{hidden.id}/reactions", headers: headers
+    expect(response).to have_http_status(:not_found)
+    post '/api/v1/wxw/statuses/reactions', params: [follower_post, direct, hidden, status].map { |s| s.id.to_s }, headers: headers, as: :json
+    expect(response.parsed_body.keys).to contain_exactly(*[follower_post, direct, status].map { |s| s.id.to_s })
+    RedisConnection.with do |redis|
+      expect(keys.first(2).map { |key| redis.zrange(key, 0, -1) }).to eq([[user.account_id.to_s]] * 2)
+      expect(redis.exists(*keys.last(2))).to eq(0)
+      redis.del(*keys)
+    end
+  end
+
+  it 'records a restricted original from the personalized live timeline, including a cached summary' do
+    owner = Fabricate(:user).account
+    post = Fabricate(:status, account: owner, visibility: :private)
+    user.account.follow!(owner)
+    key = "wxw:reactions:readers:#{post.id}"
+    Wxw::StatusReactionService.new.set(user.account, post, '👍')
+    Rails.cache.write("fan-out/#{post.id}", InlineRenderer.render(post, nil, :status))
+    expect(RedisConnection.with { |r| r.exists?(key) }).to be(false)
+    payload = StatusCacheHydrator.new(post).hydrate(user.account)
+    expect(payload[:wxw_reactions].sole).to include(name: '👍', me: true)
+    expect(RedisConnection.with { |r| r.zrange(key, 0, -1) }).to eq([user.account_id.to_s])
+    stranger = Fabricate(:user)
+    expect(StatusCacheHydrator.new(post).hydrate(stranger.account)).not_to have_key(:wxw_reactions)
+    expect(RedisConnection.with { |r| r.zrange(key, 0, -1) }).to eq([user.account_id.to_s])
+  end
+
+  it 'renews only the reader of the authorized summary and removes expired readers on the next read' do
+    other = Fabricate(:user)
+    restricted = Fabricate(:status, account: status.account, visibility: :private)
+    [user, other].each { |u| u.account.follow!(status.account) }
+    other_token = Fabricate(:accessible_access_token, resource_owner_id: other.id, scopes: 'read')
+    key = "wxw:reactions:readers:#{restricted.id}"
+    url = "/api/v1/wxw/statuses/#{restricted.id}/reactions"
+    get url, headers: headers
+    RedisConnection.with { |r| r.zadd(key, r.time.first.to_i + 10, user.account_id.to_s) }
+    get url, headers: { 'Authorization' => "Bearer #{other_token.token}" }
+    RedisConnection.with do |r|
+      expect(r.zscore(key, other.account_id.to_s) - r.zscore(key, user.account_id.to_s)).to be >= 3585
+      r.zadd(key, r.time.first.to_i, other.account_id.to_s)
+    end
+    get url, headers: headers
+    RedisConnection.with do |r|
+      expect(r.zscore(key, user.account_id.to_s) - r.time.first.to_i).to be_between(3595, 3600)
+      expect(r.zscore(key, other.account_id.to_s)).to be_nil
+      r.del(key)
+    end
+  end
+
+  it 'returns committed counts and selection from the standard unfavourite endpoint' do
+    Wxw::StatusReactionService.new.set(Fabricate(:user).account, status, '🎉')
+    put named('🎉'), headers: headers
+    2.times do
+      post "/api/v1/statuses/#{status.id}/unfavourite", headers: headers
+      expect(response).to have_http_status(:success)
+      expect(response.parsed_body).to include('favourites_count' => 1, 'favourited' => false)
+      expect(response.parsed_body.fetch('wxw_reactions')).to eq([{ 'name' => '🎉', 'count' => 1 }])
+    end
+  end
+
+  it 'omits summaries on shallow quotes and refreshes cached boosts for each reader' do
+    voter = Fabricate(:user).account
+    quote = Fabricate(:status, account: voter)
+    Quote.create!(status: quote, quoted_status: status, state: :accepted)
+    boost = Fabricate(:status, account: voter, reblog: status)
+    Rails.cache.write("fan-out/#{boost.id}", InlineRenderer.render(boost, nil, :status))
+    Rails.cache.write("fan-out/#{status.id}", InlineRenderer.render(status, nil, :status))
+    Wxw::StatusReactionService.new.set(voter, status, '🎉')
+
+    keys = %i(wxw_reactions wxw_reaction_seq wxw_legacy_favourite)
+    expect(StatusCacheHydrator.new(quote.reload).hydrate(user.account).dig(:quote, :quoted_status).keys & keys).to be_empty
+    expect(StatusCacheHydrator.new(boost.reload).hydrate(user.account).keys & keys).to be_empty
+    expect(StatusCacheHydrator.new(boost.reload).hydrate(user.account).dig(:reblog, :wxw_reactions)).to eq([{ name: '🎉', count: 1 }])
+    expect(StatusCacheHydrator.new(boost.reload).hydrate(voter).dig(:reblog, :wxw_reactions)).to eq([{ name: '🎉', count: 1, me: true }])
+    Wxw::StatusReactionService.new.remove(voter, status)
+    expect(StatusCacheHydrator.new(boost.reload).hydrate(user.account).dig(:reblog, :wxw_reactions)).to be_empty
+  end
+
+  it 'publishes absolute counts for a native favourite, a switch and a withdrawal' do
+    changes = []
+    allow(Wxw::ReactionBroadcastWorker).to receive(:notify) do |_id, _account, rows|
+      changes << rows.to_h { |name, _amount, count, _stamp, _emoji| [name, count] }
+    end
+    post "/api/v1/statuses/#{status.id}/favourite", headers: headers
+    put named('🍮'), headers: headers
+    delete named('🍮'), headers: headers
+    expect(changes).to eq([{ '❤' => 1 }, { '❤' => 0, '🍮' => 1 }, { '🍮' => 0 }])
+  end
+
+  it 'leaves old native favourites outside the reaction counts and can still withdraw them' do
+    fav = Favourite.create!(account: user.account, status: status)
+    post "/api/v1/statuses/#{status.id}/favourite", headers: headers
+    expect(response.parsed_body).to include('wxw_reactions' => [], 'wxw_legacy_favourite' => true)
+    expect(fav.reload.wxw_status_reaction).to be_nil
+    get path, headers: headers
+    expect(response.parsed_body).to include('reactions' => [], 'legacy_favourite' => true)
+    delete named('❤️'), headers: headers
+    expect(status.favourites.reload).to be_empty
+    expect(Wxw::StatusReactionCount.where(status_id: status.id)).to be_empty
+  end
+
+  it 'retires bulk-deleted favourites and prunes only expired activity IDs' do
+    service = Wxw::StatusReactionService.new
+    fav = service.set(user.account, status, '🎉')
+    old = fav.wxw_status_reaction
+    service.set(user.account, status, '🍮')
+    expect(old.reload.expires_at).to be_within(2.seconds).of(7.days.from_now)
+    active = status.favourites.reload.sole.wxw_status_reaction
+    Favourite.where(id: active.favourite_id).delete_all
+    expect(active.reload).to have_attributes(favourite_id: nil, status_id: nil, payload: nil)
+    expect(active.expires_at).to be_within(2.seconds).of(7.days.from_now)
+    expect(Wxw::StatusReactionCount.where(status_id: status.id)).to be_empty
+    late = service.set(user.account, status, '👍').wxw_status_reaction
+    travel 8.days do
+      Wxw::StatusReaction.prune_expired
+      expect(Wxw::StatusReaction.where(id: [active.id, old.id])).to be_empty
+      expect(late.reload.expires_at).to be_nil
+    end
+  end
+
+  it 'adds, replaces and removes exactly one ordinary favourite' do
+    put named('🍮'), headers: headers
+    expect(response).to have_http_status(:success)
+    expect(response.parsed_body).to eq({})
+    get path, headers: headers
+    expect(response.parsed_body.fetch('reactions')).to include(include('name' => '🍮', 'me' => true, 'count' => 1))
+    id = status.favourites.sole.id
+    post "/api/v1/statuses/#{status.id}/favourite", headers: headers
+    expect(response.parsed_body).to include('favourited' => true)
+    expect(Wxw::StatusReaction.find_by!(favourite_id: id).name).to eq('🍮')
+    put named('👍🏽'), headers: headers
+    expect(response.parsed_body).to eq({})
+    get path, headers: headers
+    expect(response.parsed_body.fetch('reactions')).to contain_exactly(include('name' => '👍🏽', 'count' => 1))
+    expect(status.favourites.reload.sole.id).not_to eq(id)
+    delete named('🍮'), headers: headers
+    expect(response.parsed_body).to eq({})
+    get path, headers: headers
+    expect(response.parsed_body.fetch('reactions')).to contain_exactly(include('name' => '👍🏽', 'me' => true))
+    delete named('👍🏽'), headers: headers
+    expect(response.parsed_body).to eq({})
+    get path, headers: headers
+    expect(response.parsed_body.fetch('reactions')).to be_empty
+    expect(status.favourites.reload).to be_empty
+  end
+
+  it 'replaces the local favourite notification only when a different emoji is selected' do
+    allow(LocalNotificationWorker).to receive(:perform_async) { |*args| LocalNotificationWorker.new.perform(*args) }
+    notices = status.account.notifications.where(type: :favourite, from_account: user.account)
+    put named('🍮'), headers: headers
+    first = notices.sole
+    expect(first.activity_id).to eq(status.favourites.reload.sole.id)
+
+    put named('🎉'), headers: headers
+    replacement = notices.reload.sole
+    expect(replacement.id).not_to eq(first.id)
+    expect(replacement.activity_id).not_to eq(first.activity_id)
+    expect(replacement.activity_id).to eq(status.favourites.reload.sole.id)
+    expect(status.reload.favourites_count).to eq(1)
+
+    put named('🎉'), headers: headers
+    expect(notices.reload.sole.id).to eq(replacement.id)
+    expect(LocalNotificationWorker).to have_received(:perform_async).with(status.account_id, replacement.activity_id, 'Favourite', 'favourite').once
+  end
+
+  it 'returns reactions in arrival order across native favourites and local and federated switches' do
+    remote = Fabricate(:remote_account)
+    receive = ->(id, emoji) { Wxw::StatusReactionService.new.receive(remote, status, "#{remote.uri}/likes/#{id}", emoji, []) }
+    start = Time.current
+    travel_to(start) { put named('🎉'), headers: headers }
+    travel_to(start + 1.second) { FavouriteService.new.call(Fabricate(:account), status) }
+    travel_to(start + 2.seconds) { receive.call(1, '🍮') }
+    travel_to(start + 3.seconds) { put named('👍'), headers: headers }
+    get path, headers: headers
+    expect(response.parsed_body.fetch('reactions').pluck('name')).to eq %w(❤️ 🍮 👍)
+    travel_to(start + 4.seconds) { receive.call(2, '✨') }
+    travel_to(start + 5.seconds) { put named('👍'), headers: headers }
+    get path, headers: headers
+    expect(response.parsed_body.fetch('reactions').pluck('name')).to eq %w(❤️ 👍 ✨)
+  end
+
+  it 'includes explicit emoji per actor in individual, grouped and inline notifications' do
+    reader = Fabricate(:user)
+    ordinary = Fabricate(:remote_account, domain: 'plain.example')
+    emoji = Fabricate(:custom_emoji, shortcode: 'wave', image: attachment_fixture('avatar.gif'))
+    target = Fabricate(:status, account: reader.account)
+    by_emoji = Wxw::StatusReactionService.new.set(user.account, target, ':wave:')
+    plain = Favourite.create!(account: ordinary, status: target)
+    [by_emoji, plain].each do |favourite|
+      notification = Notification.new(account: reader.account, type: :favourite, activity: favourite, from_account: favourite.account)
+      notification.set_group_key!
+      notification.save!
+    end
+    notices = reader.account.notifications.order(:id)
+    token = Fabricate(:accessible_access_token, resource_owner_id: reader.id, scopes: 'read')
+    auth = { 'Authorization' => "Bearer #{token.token}" }
+    get '/api/v1/notifications', headers: auth
+    expect(response).to have_http_status(:ok)
+    by_actor = response.parsed_body.index_by { |n| n.dig('account', 'id') }
+    art = by_actor.fetch(user.account_id.to_s).fetch('wxw_reaction')
+    expect(art).to include('name' => emoji.shortcode, 'url' => end_with(emoji.image.url(:original)), 'static_url' => end_with(emoji.image.url(:static)))
+    expect(by_actor.fetch(ordinary.id.to_s)).not_to have_key('wxw_reaction')
+    get "/api/v1/notifications/#{notices.first.id}", headers: auth
+    expect(response.parsed_body.fetch('wxw_reaction')).to eq(art)
+    rendered = InlineRenderer.render(notices.first, reader.account, :notification)
+    expect(rendered.deep_stringify_keys.fetch('wxw_reaction')).to eq(art)
+    expect(Wxw::StatusReaction).to receive(:for_notifications).once.and_call_original
+    get '/api/v2/notifications', params: { grouped_types: ['favourite'] }, headers: auth
+    expect(response).to have_http_status(:ok)
+    group = response.parsed_body.fetch('notification_groups').sole
+    expect(group.fetch('sample_account_ids')).to contain_exactly(user.account_id.to_s, ordinary.id.to_s)
+    expect(group.fetch('wxw_reactions')).to eq(user.account_id.to_s => art)
+  end
+
+  it 'combines plain favourites with explicit hearts, and protects private lists' do
+    FavouriteService.new.call(Fabricate(:account), status)
+    put named('❤️'), headers: headers
+    post '/api/v1/wxw/statuses/reactions', params: [status.id.to_s], headers: headers, as: :json
+    expect(response.parsed_body.fetch(status.id.to_s).fetch('reactions')).to contain_exactly(include('name' => '❤️', 'count' => 2))
+    get "#{named('❤️')}/accounts", params: { limit: 1 }, headers: headers
+    expect(response.parsed_body.fetch('accounts').size).to eq(1)
+    expect(response.parsed_body).not_to have_key('count')
+    expect(response.parsed_body.fetch('next_max_id')).to be_present
+    status.update!(visibility: :direct)
+    get "#{named('❤')}/accounts"
+    expect(response).to have_http_status(:not_found)
+  end
+
+  it 'keeps a newer reaction if a previously queued unfavourite arrives late' do
+    put named('🍮'), headers: headers
+    favourite = status.favourites.sole
+    old = [favourite.id.to_s, favourite.wxw_status_reaction.activity_uri]
+    put named('👍'), headers: headers
+    UnfavouriteWorker.new.perform(user.account.id, status.id, old)
+    expect(status.favourites.sole.wxw_status_reaction.name).to eq('👍')
+    UnfavouriteWorker.new.perform(user.account.id, status.id)
+    expect(status.favourites.reload).to be_empty
+  end
+
+  it 'embeds the same snapshot in the timeline, detail and batch, with private state scoped to the viewer' do
+    user.account.follow!(status.account)
+    put named('🍮'), headers: headers
+    put named('🎉'), headers: headers
+    expect(response.parsed_body).to eq({})
+    get path, headers: headers
+    snapshot = response.parsed_body
+    expect(snapshot).to include('reactions' => [{ 'name' => '🎉', 'count' => 1, 'me' => true }])
+    expect(snapshot.keys).to eq(%w(reactions seq))
+    expect(snapshot.fetch('seq')).to match(/\A\d+\z/)
+    get path, headers: headers
+    expect(response.parsed_body.except('seq')).to eq(snapshot.except('seq'))
+    get "/api/v1/statuses/#{status.id}", headers: headers
+    expect(response.parsed_body).to include('wxw_reactions' => snapshot.fetch('reactions'), 'wxw_reaction_seq' => match(/\A\d+\z/))
+    expect(response.parsed_body).not_to have_key('wxw_legacy_favourite')
+    get "/api/v1/accounts/#{status.account_id}/statuses", headers: headers
+    expect(response.parsed_body).to include(include('wxw_reactions' => snapshot.fetch('reactions'), 'wxw_reaction_seq' => match(/\A\d+\z/)))
+    private_post = Fabricate(:status, visibility: :direct)
+    post '/api/v1/wxw/statuses/reactions', params: [status.id.to_s, private_post.id.to_s, '99'], as: :json
+    expect(response.parsed_body.keys).to eq([status.id.to_s])
+    shared = response.parsed_body.fetch(status.id.to_s)
+    expect(shared).not_to have_key('own_reaction')
+    expect(shared.fetch('reactions').sole).not_to have_key('me')
+    expect(shared.fetch('reactions').sole).not_to have_key('accounts')
+  end
+
+  it 'uses the whole federated name including periods, and paginates the matching accounts' do
+    key = ':wide@emoji.peer.example:'
+    people = [
+      Fabricate(:account, avatar: attachment_fixture('avatar.gif')),
+      Fabricate(:remote_account, domain: 'peer.example', avatar: attachment_fixture('avatar.gif')),
+    ]
+    people.each do |account|
+      favourite = Favourite.create!(account: account, status: status)
+      Wxw::StatusReaction.create!(account: account, favourite: favourite, name: key, activity_uri: SecureRandom.uuid)
+    end
+    get "#{named(key[1...-1])}/accounts", params: { limit: 1 }
+    page = response.parsed_body
+    get "#{named(key[1...-1])}/accounts", params: { limit: 1, max_id: page.fetch('next_max_id') }
+    fields = %w(id acct display_name avatar avatar_static)
+    actor = page.fetch('accounts').sole
+    expect(actor.keys).to match_array(fields)
+    actors = page.fetch('accounts') + response.parsed_body.fetch('accounts')
+    expect(actors.pluck('id')).to match_array(people.map { |account| account.id.to_s })
+    people.each do |account|
+      row = actors.find { |entry| entry.fetch('id') == account.id.to_s }
+      expect(row.fetch('avatar')).to end_with(account.avatar_original_url)
+      expect(row.fetch('avatar_static')).to end_with(account.avatar_static_url)
+      expect(row.fetch('avatar')).not_to eq(row.fetch('avatar_static'))
+    end
+    expect(page).not_to have_key('count')
+    expect(response.parsed_body).not_to have_key('count')
+    expect(response.parsed_body.fetch('next_max_id')).to be_nil
+  end
+
+  it 'counts native favourites and resolves a boost to the original snapshot' do
+    boost = Fabricate(:status, reblog: status, account: Fabricate(:account))
+    post "/api/v1/statuses/#{status.id}/favourite", headers: headers
+    get "/api/v1/wxw/statuses/#{boost.id}/reactions", headers: headers
+    first = response.parsed_body
+    expect(first).to include('reactions' => [{ 'name' => '❤️', 'me' => true, 'count' => 1 }])
+    post '/api/v1/wxw/statuses/reactions', params: [boost.id.to_s, status.id.to_s], as: :json, headers: headers
+    expect(response.parsed_body.fetch(status.id.to_s).except('seq')).to eq(first.except('seq'))
+    UnfavouriteWorker.new.perform(user.account.id, status.id)
+    get path, headers: headers
+    expect(response.parsed_body).to include('reactions' => [])
+  end
+
+  it 'applies the batch limit and the read scope to the POST query' do
+    batch = '/api/v1/wxw/statuses/reactions'
+    post batch, params: (1..101).map(&:to_s), as: :json
+    expect(response).to have_http_status(422)
+    post batch, params: [], as: :json
+    expect(response.parsed_body).to eq({})
+    post batch, params: { ids: [status.id.to_s] }, as: :json
+    expect(response).to have_http_status(:bad_request)
+    post batch, params: { _json: [status.id.to_s] }, as: :json
+    expect(response).to have_http_status(:bad_request)
+    post batch, params: ['9223372036854775808'], as: :json
+    expect(response).to have_http_status(422)
+    read_token = Fabricate(:accessible_access_token, resource_owner_id: user.id, scopes: 'read:statuses')
+    read_headers = { 'Authorization' => "Bearer #{read_token.token}" }
+    post batch, params: [status.id.to_s], as: :json, headers: read_headers
+    expect(response.parsed_body.fetch(status.id.to_s).fetch('reactions')).to be_empty
+    put named('🎉'), headers: read_headers
+    expect(response).to have_http_status(:forbidden)
+  end
+
+  it 'renders custom artwork independently of the enabled groups' do
+    emoji = Fabricate(:custom_emoji)
+    put named(emoji.shortcode), headers: headers
+    expect(response.parsed_body).to eq({})
+    get path, headers: headers
+    expect(response.parsed_body.fetch('reactions').sole).to include('name' => emoji.shortcode, 'url' => be_present, 'static_url' => be_present)
+  end
+
+  it 'creates a dedicated palette only from the settings button and keeps an intentionally empty palette' do
+    get '/api/v1/wxw/emoji/reactions', headers: headers
+    expect(response.parsed_body).to eq(%w(👍 ❤️ 😆 🤔 😮 🎉 💢 😥 😇 🍮).map { |name| { 'name' => name } })
+    expect(Wxw::EmojiPack.where(user: user)).to be_empty
+    2.times { post '/api/v1/wxw/emoji/reactions', headers: headers }
+    tray = Wxw::EmojiPack.where(user: user).sole
+    expect(response.parsed_body['edit_url']).to eq(edit_settings_preferences_emoji_favorite_path(tray))
+    sign_in user
+    patch settings_preferences_emoji_favorite_path(tray), params: { wxw_emoji_pack: { name: 'My palette' } }
+    expect(tray.reload.name).to eq 'My palette'
+    post apply_settings_preferences_emoji_favorites_path, params: { target_pack_id: tray.id, operation: 'remove', native: ['👍'] }
+    get '/api/v1/wxw/emoji/reactions', headers: headers
+    expect(response.parsed_body.pluck('name')).to eq %w(❤️ 😆 🤔 😮 🎉 💢 😥 😇 🍮)
+    post apply_settings_preferences_emoji_favorites_path, params: { target_pack_id: tray.id, operation: 'remove', native: response.parsed_body.pluck('name') }
+    expect(Wxw::EmojiPack.selection_for(user)).not_to include(tray)
+    get '/api/v1/wxw/emoji/reactions', headers: headers
+    expect(response.parsed_body).to be_empty
+    empty_tag = response.headers.fetch('ETag')
+    post batch_settings_preferences_emoji_favorites_path, params: { delete: '1', pack_ids: [tray.id.to_s] }
+    get '/api/v1/wxw/emoji/reactions', headers: headers.merge('If-None-Match' => empty_tag)
+    expect(response).to have_http_status(200)
+    expect(response.parsed_body.pluck('name')).to eq %w(👍 ❤️ 😆 🤔 😮 🎉 💢 😥 😇 🍮)
+    expect(Wxw::EmojiPack.where(user: user, reaction_tray: true)).to be_empty
+  end
+
+  it 'validates the private palette against its visible items, order and owner' do
+    palette = '/api/v1/wxw/emoji/reactions'
+    get palette, headers: headers
+    etag = response.headers.fetch('ETag')
+    expect(response.headers.fetch('Cache-Control')).to include('private', 'must-revalidate')
+    expect(response.headers.fetch('Cache-Control')).not_to include('no-store')
+    vary = response.headers.fetch('Vary').split(/,\s*/)
+    expect(vary).to include('Authorization')
+    expect(vary).not_to include('Cookie')
+    get palette, headers: headers.merge('If-None-Match' => etag)
+    expect(response).to have_http_status(304)
+    expect(response.body).to be_empty
+    expect(response.headers.fetch('Cache-Control')).to include('private', 'must-revalidate')
+
+    signed_in = Fabricate(:user)
+    other = Fabricate(:accessible_access_token, resource_owner_id: signed_in.id, scopes: 'read')
+    get palette, headers: { 'Authorization' => "Bearer #{other.token}", 'If-None-Match' => etag }
+    expect(response).to have_http_status(200)
+    expect(response.headers.fetch('ETag')).not_to eq(etag)
+    get palette, headers: { 'If-None-Match' => etag }
+    expect(response).to have_http_status(401)
+    expect(response.headers.fetch('Cache-Control')).to include('no-store')
+
+    sign_in signed_in
+    get palette, headers: headers.merge('If-None-Match' => etag)
+    expect(response).to have_http_status(304)
+
+    emoji = Fabricate(:custom_emoji)
+    tray = Wxw::EmojiPack.create!(user: user, name: 'Tray', reaction_tray: true)
+    tray.add_tray_members!([emoji.id, '🍮'])
+    get palette, headers: headers.merge('If-None-Match' => etag)
+    expect(response.parsed_body.pluck('name')).to eq([emoji.shortcode, '🍮'])
+    etag = response.headers.fetch('ETag')
+    tray.tray_members.find_by!(name: '🍮').update!(position: 0)
+    get palette, headers: headers.merge('If-None-Match' => etag)
+    expect(response.parsed_body.pluck('name')).to eq(['🍮', emoji.shortcode])
+    etag = response.headers.fetch('ETag')
+    previous_url = response.parsed_body.last.fetch('url')
+    emoji.update!(image_file_name: 'new-art.png')
+    get palette, headers: headers.merge('If-None-Match' => etag)
+    expect(response.parsed_body.last.fetch('url')).not_to eq(previous_url)
+    etag = response.headers.fetch('ETag')
+    emoji.update!(disabled: true)
+    get palette, headers: headers.merge('If-None-Match' => etag)
+    expect(response.parsed_body).to eq([{ 'name' => '🍮' }])
+  end
+end

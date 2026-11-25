@@ -1,0 +1,132 @@
+--- a/app/javascript/mastodon/features/compose/components/emoji_picker_dropdown.jsx
++++ b/app/javascript/mastodon/features/compose/components/emoji_picker_dropdown.jsx
+@@ -1,5 +1,5 @@
+ import PropTypes from 'prop-types';
+-import { PureComponent } from 'react';
++import { cloneElement, PureComponent } from 'react';
+ 
+ import { defineMessages, FormattedMessage } from 'react-intl';
+ 
+@@ -161,6 +162,8 @@
+     intl: PropTypes.object.isRequired,
+     skinTone: PropTypes.number.isRequired,
+     onSkinTone: PropTypes.func.isRequired,
++    menuHeader: PropTypes.func,
++    pickerRef: PropTypes.func,
+     pickerButtonRef: PropTypes.func.isRequired
+   };
+ 
+@@ -246,9 +251,11 @@
+ 
+     const { modifierOpen } = this.state;
+ 
+-    return (
++    const picker = (
+       <div className={classNames('emoji-picker-dropdown__menu', { selecting: modifierOpen })} style={style} ref={this.setRef}>
+         <EmojiPicker
++          ref={this.props.pickerRef}
++          exclude={this.props.menuHeader ? ['recent'] : undefined}
+           perLine={8}
+           emojiSize={22}
+           color=''
+@@ -274,6 +281,13 @@
+         />
+       </div>
+     );
++
++    return this.props.menuHeader ? (
++      <div className='emoji-picker-dropdown__with-header'>
++        {this.props.menuHeader(this.handleClick)}
++        {picker}
++      </div>
++    ) : picker;
+   }
+ 
+ }
+@@ -288,6 +302,12 @@
+     onSkinTone: PropTypes.func.isRequired,
+     skinTone: PropTypes.number.isRequired,
+     disabled: PropTypes.bool,
++    menuHeader: PropTypes.func,
++    pickerRef: PropTypes.func,
++    trigger: PropTypes.element,
++    triggerIcon: PropTypes.elementType,
++    triggerTitle: PropTypes.string,
++    triggerClassName: PropTypes.string,
+   };
+ 
+   state = {
+@@ -340,17 +360,27 @@
+     const { active, loading, target } = this.state;
+ 
+     return (
+-      <div className='emoji-picker-dropdown' ref={this.setTargetRef}>
+-        <IconButton
+-          title={title}
+-          aria-expanded={active}
+-          active={active}
+-          iconComponent={MoodIcon}
+-          onClick={this.onToggle}
+-          disabled={disabled}
+-          id="emoji"
+-          inverted
+-        />
++      <>
++        {this.props.trigger ? cloneElement(this.props.trigger, {
++          ref: this.setTargetRef,
++          onClick: this.onToggle,
++          title: this.props.triggerTitle,
++          expanded: active,
++        }) : (
++          <div className='emoji-picker-dropdown' ref={this.setTargetRef}>
++            <IconButton
++              title={this.props.triggerTitle || title}
++              className={this.props.triggerClassName}
++              aria-expanded={active}
++              active={active}
++              iconComponent={this.props.triggerIcon || MoodIcon}
++              onClick={this.onToggle}
++              disabled={disabled}
++              icon={this.props.menuHeader ? 'plus' : 'emoji'}
++              inverted
++            />
++          </div>
++        )}
+ 
+         <Popover
+           isOpen={active}
+@@ -366,12 +396,14 @@
+                 onSkinTone={onSkinTone}
+                 skinTone={skinTone}
+                 frequentlyUsedEmojis={frequentlyUsedEmojis}
++                menuHeader={this.props.menuHeader}
++                pickerRef={this.props.pickerRef}
+                 pickerButtonRef={this.target}
+               />
+             </div>
+           )}
+         </Popover>
+-      </div>
++      </>
+     );
+   }
+ 
+--- a/app/javascript/mastodon/features/compose/containers/emoji_picker_dropdown_container.js
++++ b/app/javascript/mastodon/features/compose/containers/emoji_picker_dropdown_container.js
+@@ -52,14 +52,14 @@
+   frequentlyUsedEmojis: getFrequentlyUsedEmojis(state),
+ });
+ 
+-const mapDispatchToProps = (dispatch, { onPickEmoji }) => ({
++const mapDispatchToProps = (dispatch, { onPickEmoji, menuHeader = undefined }) => ({
+   onSkinTone: skinTone => {
+     dispatch(changeSetting(['skinTone'], skinTone));
+   },
+ 
+   onPickEmoji: emoji => {
+     // eslint-disable-next-line react-hooks/rules-of-hooks -- this is not a react hook
+-    dispatch(useEmoji(emoji));
++    if (!menuHeader) dispatch(useEmoji(emoji));
+ 
+     if (onPickEmoji) {
+       onPickEmoji(emoji);
