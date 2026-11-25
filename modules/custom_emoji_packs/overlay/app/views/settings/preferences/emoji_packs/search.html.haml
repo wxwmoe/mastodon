@@ -3,7 +3,8 @@
 
 - content_for :heading_actions do
   = link_to t('wxw_emoji.favorites.title'), settings_preferences_emoji_favorites_path, class: 'button'
-  = link_to t('wxw_emoji.favorites.add'), choose_settings_preferences_emoji_favorites_path(target_pack_id: @pack.id), class: 'button' if @pack&.favorite?
+  = link_to t('wxw_emoji.favorites.edit'), edit_settings_preferences_emoji_favorite_path(@pack), class: 'button' if @pack&.personal?
+  = link_to t('wxw_emoji.favorites.add'), choose_settings_preferences_emoji_favorites_path(target_pack_id: @pack.id), class: 'button' if @pack&.personal?
   = link_to t('auth.rules.back'), settings_preferences_emoji_packs_path, class: 'button'
 
 = form_with url: search_settings_preferences_emoji_packs_path, method: :get, class: :simple_form do |form|
@@ -29,33 +30,52 @@
 
 %hr.spacer/
 
+- sortable = @pack&.personal? && @shortcode.blank? && !@sort_all && @members.size > 1
+- if sortable
+  = form_with url: reorder_settings_preferences_emoji_favorite_path(@pack), id: 'wxw-favorite-order', data: { wxw_order_field: 'member_order' } do
+    = hidden_field_tag :member_order, nil
+  %span.sr-only#wxw-sortable-label= t('wxw_emoji.reorder_handle')
+
 = form_with url: choose_settings_preferences_emoji_favorites_path, method: :get do |form|
-  = hidden_field_tag :target_pack_id, @pack.id if @pack&.favorite?
+  = hidden_field_tag :target_pack_id, @pack.id if @pack&.personal?
 
   .batch-table
     .batch-table__toolbar
-      %label.batch-table__toolbar__select.batch-checkbox-all
+      %label.batch-table__toolbar__select.batch-table__toolbar__select--aligned.batch-checkbox-all
         = check_box_tag :batch_checkbox_all, nil, false, 'aria-label': t('wxw_emoji.select_all')
       .batch-table__toolbar__actions
-        = form.button safe_join([material_symbol('star'), t('wxw_emoji.favorites.add')]), name: :add, class: 'table-action-link', type: :submit
-        = form.button safe_join([material_symbol('close'), t('wxw_emoji.favorites.remove')]), name: :remove, class: 'table-action-link', type: :submit
+        - if sortable
+          - if @sorting
+            = render 'wxw/batch_moves'
+          %button.table-action-link{ type: :submit, form: 'wxw-favorite-order' }= safe_join([material_symbol('save'), t('generic.save_changes')])
+        - unless @sorting
+          - if sortable || @sort_all
+            = link_to safe_join([material_symbol('drag_indicator'), t('wxw_emoji.favorites.batch_sort')]), search_settings_preferences_emoji_packs_path(pack_id: @pack.id, sort: 1), class: 'table-action-link'
+          = form.button safe_join([material_symbol('star'), t('wxw_emoji.favorites.add')]), name: :add, class: 'table-action-link', type: :submit
+          = form.button safe_join([material_symbol('close'), t('wxw_emoji.favorites.remove')]), name: :remove, class: 'table-action-link', type: :submit
 
-    .batch-table__body
-      - if @emojis.empty?
+    .batch-table__body{ data: { wxw_sortable: (true if sortable) } }
+      - if @members.empty?
         = nothing_here 'nothing-here--under-tabs'
       - else
-        - @emojis.each do |emoji|
-          - shortcode = emoji.shortcode
-          .batch-table__row
+        - @members.each do |emoji|
+          - native = emoji.is_a?(String)
+          - key = native ? emoji : emoji.id
+          - value = native ? emoji : ":#{emoji.shortcode}:"
+          - label = native ? Wxw::EmojiMembers.english_name(emoji) : value
+          - label_id = "emoji_name_#{native ? Wxw::EmojiMembers::ARTWORK.fetch(emoji) : "custom_#{key}"}"
+          .batch-table__row{ data: { wxw_sortable_item: (key if sortable) } }
             %label.batch-table__row__select.batch-table__row__select--aligned.batch-checkbox
-              = check_box_tag 'emoji_ids[]', emoji.id, false, id: "emoji_ids_#{emoji.id}", 'aria-labelledby': "emoji_name_#{emoji.id}"
+              = check_box_tag(native ? 'native[]' : 'emoji_ids[]', key, false, id: "select_#{label_id}", 'aria-labelledby': label_id)
             .batch-table__row__content.wxw-emoji-picker__content
               .wxw-custom-emoji-frame.wxw-emoji-picker__icon
-                = image_tag full_asset_url(emoji.image.url(:static)), class: 'custom-emoji wxw-custom-emoji-image', alt: ":#{shortcode}:", data: { original: full_asset_url(emoji.image.url), static: full_asset_url(emoji.image.url(:static)) }
-              %samp.wxw-emoji-picker__label{ id: "emoji_name_#{emoji.id}" } :#{shortcode}:
+                = render 'wxw/emoji_image', emoji: emoji
+              %samp.wxw-emoji-picker__label{ id: label_id, lang: ('en' if native) }= label
               .input-copy.wxw-emoji-picker__copy
                 .input-copy__wrapper{ hidden: true }
-                  = copyable_input value: ":#{shortcode}:"
+                  = copyable_input value: value
                 %button.wxw-emoji-picker__copy-button{ type: :button }= safe_join([material_symbol('content_copy'), t('generic.copy')])
+              - if sortable
+                %button.wxw-sortable__handle{ type: :button, title: t('wxw_emoji.reorder_handle'), aria: { labelledby: "wxw-sortable-label #{label_id}" }, data: { wxw_sortable_handle: true } }= material_symbol('drag_indicator')
 
-= paginate @emojis
+= paginate @pagination if @pagination

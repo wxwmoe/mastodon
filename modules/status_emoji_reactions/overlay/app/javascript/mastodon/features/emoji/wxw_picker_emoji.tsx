@@ -9,6 +9,7 @@ import artwork from './emoji_map.json';
 import { useEmojiAppState } from './mode';
 import { emojiToInversionClassName, unicodeHexToUrl } from './normalize';
 import { shouldRenderImage } from './render';
+import { PickerImage } from './wxw_picker_image';
 
 const drawings: Record<string, string> = artwork;
 let englishNames: Promise<Map<string, string>> | undefined;
@@ -38,13 +39,14 @@ interface Props {
   onClick: MouseEventHandler<HTMLButtonElement>;
 }
 
-export function NativePickerImage({ code }: { code: string }) {
+export function NativePickerImage({ code, queued = false }: { code: string; queued?: boolean }) {
   const app = useEmojiAppState();
   const hex = drawings[code];
   if (!hex || !shouldRenderImage({ type: 'unicode', code }, app.mode)) return code;
 
+  const Image = queued ? PickerImage : 'img';
   return (
-    <img
+    <Image
       className={classNames('emojione', emojiToInversionClassName(code))}
       src={unicodeHexToUrl({ unicodeHex: hex, ...app })}
       alt=''
@@ -75,7 +77,7 @@ export const NativePickerEmoji = ({ code, onClick }: Props) => {
       onClick={onClick}
     >
       <span aria-hidden='true'>
-        <NativePickerImage code={code} />
+        <NativePickerImage code={code} queued />
       </span>
     </button>
   );

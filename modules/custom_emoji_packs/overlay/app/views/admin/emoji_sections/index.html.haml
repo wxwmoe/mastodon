@@ -13,7 +13,7 @@
 
   .batch-table
     .batch-table__toolbar
-      %label.batch-table__toolbar__select.batch-checkbox-all
+      %label.batch-table__toolbar__select.batch-table__toolbar__select--aligned.batch-checkbox-all
         = check_box_tag :batch_checkbox_all, nil, false, 'aria-label': t('wxw_emoji.select_all')
       .batch-table__toolbar__actions
         = form.button safe_join([material_symbol('save'), t('generic.save_changes')]), name: :save_order, class: 'table-action-link', type: :submit if can?(:update, :custom_emoji)

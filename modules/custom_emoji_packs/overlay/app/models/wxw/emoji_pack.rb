@@ -10,6 +10,8 @@ class Wxw::EmojiPack < ApplicationRecord
   NUMBERED_KEY = 'wxw_emoji.numbered'
   VERSION_KEY = 'wxw_emoji.version'
 
+  enum :role, { site: 0, favorite: 1, reaction: 2 }
+
   belongs_to :user, optional: true
   belongs_to :section, class_name: 'Wxw::EmojiSection', inverse_of: :packs, optional: true
   belongs_to :custom_emoji_category, optional: true
@@ -19,22 +21,47 @@ class Wxw::EmojiPack < ApplicationRecord
   has_many :custom_emojis, through: :favorites
   accepts_nested_attributes_for :custom_emoji_category, update_only: true
   validates :custom_emoji_category_id, uniqueness: true, allow_nil: true
-  validates :custom_emoji_category, presence: true, unless: :favorite?
-  validates :user, presence: true, if: :favorite?
-  validates :custom_emoji_category_id, :section_id, absence: true, if: :favorite?
-  validates :translations, absence: true, if: :favorite?
+  validates :custom_emoji_category, presence: true, if: :site?
+  validates :user, absence: true, if: :site?
+  validates :user, presence: true, if: :personal?
+  validates :custom_emoji_category_id, :section_id, absence: true, if: :personal?
+  validates :translations, absence: true, if: :personal?
+  after_find :assign_initial_role, if: -> { has_attribute?(:role) && role.nil? }
+  before_validation :assign_initial_role, on: :create
   before_validation :assign_featured_shortcode
-  after_create :add_to_user_selection, if: -> { favorite? && !reaction_tray? }
-  after_destroy :remove_from_user_selection, if: :favorite?
+  after_create :add_to_user_selection, if: :favorite?
+  after_destroy :remove_from_user_selection, if: :personal?
   attr_writer :featured_shortcode
 
   scope :public_packs, -> { where(user_id: nil) }
-  scope :favorites, -> { where.not(user_id: nil) }
+  scope :personal, -> { where.not(user_id: nil) }
+  scope :favorites, -> { personal.where(role: [:favorite, nil]) }
   scope :for_user, ->(user) { where(user_id: [nil, user&.id]) }
   scope :ordered, -> { includes(:translations).order(:position, :id) }
 
-  def ordered_tray_keys
-    tray_members.in_display_order.pluck(:custom_emoji_id, :name).map { |id, name| id || name }
+  def personal?
+    favorite? || reaction?
+  end
+
+  def name_for(locale)
+    personal? ? name : super
+  end
+
+  def featured_shortcode
+    return @featured_shortcode if defined?(@featured_shortcode)
+    return featured_unicode if featured_unicode
+
+    return unless featured_emoji
+
+    [featured_emoji.shortcode, featured_emoji.domain].compact.join('@')
+  end
+
+  def collection_rows
+    (reaction? ? tray_members : favorites).in_display_order.preload(:custom_emoji)
+  end
+
+  def collection_members(rows = collection_rows)
+    reaction? ? rows.filter_map(&:emoji) : rows.map(&:custom_emoji)
   end
 
   def add_tray_members!(members)
@@ -47,23 +74,28 @@ class Wxw::EmojiPack < ApplicationRecord
     tray_members.insert_all(rows)
   end
 
-  def favorite?
-    user_id.present? || user.present?
-  end
+  def reorder_members!(order)
+    members = reaction? ? tray_members : favorites
+    columns = [:id, :custom_emoji_id]
+    columns << :name if reaction?
+    keys = members.pluck(*columns).to_h { |id, emoji_id, name| [(emoji_id || name).to_s, id] }
+    raise ActionController::BadRequest unless order.is_a?(Array) && order.size == keys.size && order.uniq.size == keys.size && order.all? { |key| keys.key?(key) }
+    return if order.empty?
 
-  def name_for(locale)
-    favorite? ? name : super
-  end
-
-  def featured_shortcode
-    return @featured_shortcode if defined?(@featured_shortcode)
-
-    return unless featured_emoji
-
-    [featured_emoji.shortcode, featured_emoji.domain].compact.join('@')
+    sql = <<~SQL.squish
+      UPDATE #{members.klass.quoted_table_name} AS member SET position = sorted.position
+      FROM unnest(ARRAY[?]::bigint[]) WITH ORDINALITY AS sorted(id, position)
+      WHERE member.pack_id = ? AND member.id = sorted.id
+    SQL
+    members.klass.with_connection { |conn| conn.update(members.klass.sanitize_sql_array([sql, keys.values_at(*order), id])) }
+    touch
   end
 
   private
+
+  def assign_initial_role
+    self.role ||= (user_id || user) ? :favorite : :site
+  end
 
   def assign_featured_shortcode
     return unless defined?(@featured_shortcode)
@@ -71,6 +103,11 @@ class Wxw::EmojiPack < ApplicationRecord
     code = @featured_shortcode.to_s.strip
     if code.empty?
       self.featured_emoji = nil
+      self.featured_unicode = nil
+      return
+    elsif (glyph = Wxw::EmojiMembers.unicode(code))
+      self.featured_emoji = nil
+      self.featured_unicode = glyph
       return
     end
 
@@ -78,6 +115,7 @@ class Wxw::EmojiPack < ApplicationRecord
     shortcode, domain = code.split('@', 2)
     emoji = CustomEmoji.find_by(shortcode: shortcode, domain: domain&.downcase) if shortcode&.match?(CustomEmoji::SHORTCODE_ONLY_RE) && (domain.nil? || domain.present?)
     if emoji
+      self.featured_unicode = nil
       self.featured_emoji = emoji
     else
       errors.add(:featured_shortcode, :invalid)
@@ -106,30 +144,47 @@ class Wxw::EmojiPack < ApplicationRecord
 
   class << self
     def management_packs(user)
-      favorites_for(user) + public_packs.ordered.includes(:featured_emoji, section: :translations).to_a
+      packs = personal_packs_for(user) + public_packs.ordered.includes(:featured_emoji, section: :translations).to_a
+      order = user && order_ids(user)
+      return packs unless order
+
+      by_id = packs.index_by(&:id)
+      order.filter_map { |id| by_id.delete(id) } + by_id.values
     end
 
     def default_selection(user = nil)
-      favorites_for(user).reject(&:reaction_tray?) + public_packs.ordered.where(default_enabled: true).to_a
+      personal_packs_for(user, favorites) + public_packs.ordered.where(default_enabled: true).to_a
     end
 
-    def favorites_for(user)
+    def personal_packs_for(user, scope = personal)
       return [] unless user
 
-      favorites.where(user_id: user.id).includes(:featured_emoji).to_a.sort_by { |pack| [pack.name.downcase, pack.id] }
+      scope.where(user_id: user.id).includes(:featured_emoji).to_a.sort_by { |pack| [pack.name.downcase, pack.id] }
     end
 
     def picker_entries(selection)
       return [] if selection.empty?
 
-      public_by_category = selection.reject(&:favorite?).index_by(&:custom_emoji_category_id)
+      public_by_category = selection.select(&:site?).index_by(&:custom_emoji_category_id)
       personal_by_id = selection.select(&:favorite?).index_by(&:id)
-      favorite_packs = Wxw::EmojiFavorite.where(pack_id: personal_by_id.keys).pluck(:custom_emoji_id, :pack_id).to_h
+      favorite_packs = Wxw::EmojiFavorite.where(pack_id: personal_by_id.keys).in_display_order.pluck(:custom_emoji_id, :pack_id).to_h
       emojis = CustomEmoji.listed
-      emojis.where(category_id: public_by_category.keys).or(emojis.where(id: favorite_packs.keys))
-        .order(:shortcode, :id).map do |emoji|
-        [personal_by_id[favorite_packs[emoji.id]] || public_by_category[emoji.category_id], emoji]
+      by_id = emojis.where(category_id: public_by_category.keys).or(emojis.where(id: favorite_packs.keys)).order(:shortcode, :id).index_by(&:id)
+      rows = favorite_packs.filter_map do |emoji_id, pack_id|
+        emoji = by_id.delete(emoji_id)
+        [personal_by_id.fetch(pack_id), emoji] if emoji
       end
+      by_id.each_value { |emoji| rows << [public_by_category.fetch(emoji.category_id), emoji] }
+      rows
+    end
+
+    # A single visible member identifies its category even when display names are numbered or translated.
+    def picker_favorite_samples(user)
+      packs = favorites.where(user: user)
+      picks = picked_ids(user)
+      packs = packs.where(id: picks) if picks
+      Wxw::EmojiFavorite.where(pack_id: packs.select(:id)).joins(:custom_emoji).merge(CustomEmoji.listed)
+        .group(:pack_id).minimum('custom_emojis.shortcode').values
     end
 
     def picker_packs(selection)
@@ -145,7 +200,7 @@ class Wxw::EmojiPack < ApplicationRecord
     # nil selects defaults; [] selects none.
     def selection_for(user)
       ids = picked_ids(user)
-      selection = ids.nil? ? default_selection(user) : ordered_by_ids(ids, user: user).reject(&:reaction_tray?)
+      selection = ids.nil? ? default_selection(user) : ordered_by_ids(ids, user: user).reject(&:reaction?)
       order = order_ids(user)
       return selection unless order
 
@@ -174,7 +229,7 @@ class Wxw::EmojiPack < ApplicationRecord
     end
 
     def icon_emojis_for(packs)
-      packs.to_h { |pack| [pack.id, pack.featured_emoji] }
+      packs.to_h { |pack| [pack.id, pack.featured_unicode || pack.featured_emoji] }
     end
 
     def ordered_by_ids(ids, user: nil)
@@ -205,22 +260,29 @@ class Wxw::EmojiPack < ApplicationRecord
     def refresh!
       import_categories!
       cleaned = clean_unavailable_users!
+      cleaned[:site_packs] = public_packs.where.missing(:custom_emoji_category).find_each.count(&:destroy!)
       public_packs.refresh_icons!
       cleaned
     end
 
     def refresh_icons!
-      where(featured_emoji_id: nil).find_each do |pack|
+      where(featured_emoji_id: nil, featured_unicode: nil).find_each do |pack|
         pack.with_lock do
-          next if pack.featured_emoji_id.present?
+          next if pack.featured_emoji_id.present? || pack.featured_unicode.present?
 
-          emoji = if pack.favorite?
-                    pack.custom_emojis.order(:shortcode, :id).first
+          emoji = if pack.reaction?
+                    pack.tray_members.in_display_order.preload(:custom_emoji).first&.emoji
+                  elsif pack.favorite?
+                    pack.favorites.in_display_order.preload(:custom_emoji).first&.custom_emoji
                   else
                     pack.custom_emoji_category&.featured_emoji || CustomEmoji.where(category_id: pack.custom_emoji_category_id).order(:shortcode, :id).first
                   end
           # Refresh is the only automatic fallback; normal reads never choose an icon.
-          pack.update!(featured_emoji: emoji) if emoji
+          if emoji.is_a?(String)
+            pack.update!(featured_unicode: emoji)
+          elsif emoji
+            pack.update!(featured_emoji: emoji)
+          end
         end
       rescue ActiveRecord::RecordNotFound, ActiveRecord::InvalidForeignKey
         # A pack or its candidate emoji may have been deleted during refresh.
@@ -263,7 +325,7 @@ class Wxw::EmojiPack < ApplicationRecord
           next unless user.account.permanently_unavailable?
 
           user.with_lock do
-            count = favorites.where(user_id: user.id).delete_all
+            count = personal.where(user_id: user.id).delete_all
             original_settings = user.settings.as_json.dup
             [PICKS_KEY, ORDER_KEY, NUMBERED_KEY].each { |key| user.settings[key] = nil }
             next if count.zero? && original_settings == user.settings.as_json

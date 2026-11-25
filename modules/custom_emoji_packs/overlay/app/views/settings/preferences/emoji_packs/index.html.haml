@@ -7,6 +7,7 @@
 
 = form_with model: current_user, url: settings_preferences_emoji_packs_path do |form|
   = render 'shared/error_messages', object: current_user
+  - inline_sort = !@pagination || @pagination.total_pages <= 1
 
   %p.hint.wxw-emoji-pack-list__hint= t('wxw_emoji.preferences.packs_hint')
   %p.hint.wxw-emoji-pack-list__hint= t('wxw_emoji.preferences.numbered_hint') unless @numbered
@@ -16,10 +17,11 @@
 
   .batch-table
     .batch-table__toolbar
-      %label.batch-table__toolbar__select.batch-checkbox-all
+      %label.batch-table__toolbar__select.batch-table__toolbar__select--aligned.batch-checkbox-all
         = check_box_tag :batch_checkbox_all, nil, false, 'aria-label': t('wxw_emoji.select_all')
       .batch-table__toolbar__actions
-        = form.button safe_join([material_symbol('save'), t('generic.save_changes')]), name: :save_order, class: 'table-action-link', type: :submit
+        = form.button safe_join([material_symbol('save'), t('generic.save_changes')]), name: :save_order, class: 'table-action-link', type: :submit if inline_sort
+        = link_to safe_join([material_symbol('drag_indicator'), t('wxw_emoji.favorites.batch_sort')]), settings_preferences_emoji_packs_path(sort: 1), class: 'table-action-link' if @management_order.many?
         = form.button safe_join([material_symbol('refresh'), t('wxw_emoji.preferences.reset')]), name: :reset, class: 'table-action-link', type: :submit
 
         - numbered_icon = @numbered ? 'radio_button_unchecked' : 'radio_button_checked'
@@ -33,29 +35,28 @@
       .batch-table__body
         = nothing_here 'nothing-here--under-tabs'
     - else
-      .batch-table__body.wxw-sortable{ data: { wxw_sortable: true } }
+      .batch-table__body{ data: { wxw_sortable: (true if inline_sort) } }
         - @packs.each do |pack|
           - picker_index = @picker_positions[pack.id]
-          - icon_emoji = @pack_icons[pack.id]
           - pack_name = pack.name_for(I18n.locale)
           - pack_label = @numbered && picker_index ? "#{format('%0*d.', @number_width, picker_index + 1)} #{pack_name}" : pack_name
           - section_label = pack.favorite? ? t('wxw_emoji.favorites.title') : pack.section&.name_for(I18n.locale) || t('wxw_emoji.no_section')
           - status_label = @picked_lookup.key?(pack.id) ? t('wxw_emoji.preferences.show') : t('wxw_emoji.preferences.hide')
 
-          .batch-table__row.wxw-sortable__item{ data: { wxw_sortable_item: true } }
-            = hidden_field_tag 'user[emoji_order][]', pack.id
+          .batch-table__row{ data: { wxw_sortable_item: (true if inline_sort) } }
+            = hidden_field_tag 'user[emoji_order][]', pack.id if inline_sort
             %label.batch-table__row__select.batch-table__row__select--aligned.batch-checkbox
               = check_box_tag 'user[emoji_ids][]', pack.id, false, id: "user_emoji_ids_#{pack.id}", 'aria-labelledby': "emoji_pack_name_#{pack.id}"
             .batch-table__row__content.wxw-emoji-pack-list__content
               = link_to search_settings_preferences_emoji_packs_path(pack_id: pack.id), class: 'wxw-emoji-pack-list__identity' do
                 .wxw-custom-emoji-frame.wxw-emoji-pack-list__icon
-                  - if icon_emoji
-                    = image_tag full_asset_url(icon_emoji.image.url(:static)), class: 'custom-emoji wxw-custom-emoji-image', alt: ":#{icon_emoji.shortcode}:", data: { original: full_asset_url(icon_emoji.image.url), static: full_asset_url(icon_emoji.image.url(:static)) }
-                  - else
-                    = material_symbol 'mood'
+                  = render 'wxw/emoji_image', emoji: @pack_icons[pack.id]
                 .wxw-emoji-pack-list__names
                   .wxw-emoji-pack-list__name{ id: "emoji_pack_name_#{pack.id}" }= pack_label
                   .wxw-emoji-pack-list__section-name= "#{section_label} · #{status_label}"
-              .wxw-emoji-pack-list__meta
-                .wxw-emoji-pack-list__moves
-                  = form.button material_symbol('drag_indicator'), type: :button, class: 'wxw-sortable__handle', title: t('wxw_emoji.reorder_handle'), aria: { labelledby: "wxw-sortable-label emoji_pack_name_#{pack.id}" }, data: { wxw_sortable_handle: true }
+              - if inline_sort
+                .wxw-emoji-pack-list__meta
+                  .wxw-emoji-pack-list__moves
+                    = form.button material_symbol('drag_indicator'), type: :button, class: 'wxw-sortable__handle', title: t('wxw_emoji.reorder_handle'), aria: { labelledby: "wxw-sortable-label emoji_pack_name_#{pack.id}" }, data: { wxw_sortable_handle: true }
+
+= paginate @pagination if @pagination

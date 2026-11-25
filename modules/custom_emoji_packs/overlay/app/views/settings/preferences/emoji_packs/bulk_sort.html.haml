@@ -1,0 +1,33 @@
+- content_for :page_title do
+  = safe_join([t(favorites ? 'wxw_emoji.favorites.title' : 'wxw_emoji.title'), t('wxw_emoji.favorites.batch_sort')], ' · ')
+- content_for :heading_actions do
+  = link_to t('auth.rules.back'), favorites ? settings_preferences_emoji_favorites_path : settings_preferences_emoji_packs_path, class: 'button'
+
+= form_with url: settings_preferences_emoji_packs_path, method: :patch, id: 'wxw-pack-order', data: { wxw_order_field: 'pack_order' } do
+  = hidden_field_tag :save_order, '1'
+  = hidden_field_tag :sort_scope, 'favorites' if favorites
+
+%span.sr-only#wxw-sortable-label= t('wxw_emoji.reorder_handle')
+.batch-table
+  .batch-table__toolbar
+    %label.batch-table__toolbar__select.batch-table__toolbar__select--aligned.batch-checkbox-all
+      = check_box_tag :batch_checkbox_all, nil, false, 'aria-label': t('wxw_emoji.select_all')
+    .batch-table__toolbar__actions
+      = render 'wxw/batch_moves'
+      %button.table-action-link{ type: :submit, form: 'wxw-pack-order' }= safe_join([material_symbol('save'), t('generic.save_changes')])
+  - if @packs.empty?
+    .batch-table__body= nothing_here 'nothing-here--under-tabs'
+  - @packs.chunk(&:reaction?).each do |pinned, packs|
+    .batch-table__body{ data: { wxw_sortable: (true unless pinned) } }
+      - packs.each do |pack|
+        .batch-table__row{ data: { wxw_sortable_item: (pack.id unless pinned) } }
+          %label.batch-table__row__select.batch-table__row__select--aligned{ class: ('batch-checkbox' unless pinned) }
+            - unless pinned
+              = check_box_tag "select_pack_#{pack.id}", '1', false, 'aria-labelledby': "emoji_pack_name_#{pack.id}"
+          .batch-table__row__content.wxw-emoji-pack-list__content
+            .wxw-emoji-pack-list__identity
+              .wxw-custom-emoji-frame.wxw-emoji-pack-list__icon
+                = render 'wxw/emoji_image', emoji: pack.featured_unicode || pack.featured_emoji
+              .wxw-emoji-pack-list__name{ id: "emoji_pack_name_#{pack.id}" }= pack.name_for(I18n.locale)
+            - unless pinned
+              %button.wxw-sortable__handle{ type: :button, title: t('wxw_emoji.reorder_handle'), aria: { labelledby: "wxw-sortable-label emoji_pack_name_#{pack.id}" }, data: { wxw_sortable_handle: true } }= material_symbol('drag_indicator')

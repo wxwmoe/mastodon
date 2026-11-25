@@ -3,10 +3,14 @@
 class Settings::Preferences::EmojiPacksController < Settings::Preferences::BaseController
   before_action :set_packs, only: :index
 
-  def index; end
+  def index
+    return render :bulk_sort, locals: { favorites: false } if params[:sort] == '1'
+
+    @packs = @pagination = Kaminari.paginate_array(@packs).page(params[:page]).per(CustomEmoji.default_per_page)
+  end
 
   def search
-    @packs = ordered_packs(::Wxw::EmojiPack.management_packs(current_user), ::Wxw::EmojiPack.order_ids(current_user))
+    @packs = ::Wxw::EmojiPack.management_packs(current_user)
     @selected_pack_id = params[:pack_id].to_s
     pack_id = Integer(@selected_pack_id, exception: false)
     @reset_params = { pack_id: @selected_pack_id }
@@ -14,25 +18,19 @@ class Settings::Preferences::EmojiPacksController < Settings::Preferences::BaseC
     @emojis = CustomEmoji.listed
     if pack_id == 0
       selected = ::Wxw::EmojiPack.selection_for(current_user)
-      category_ids = selected.reject(&:favorite?).map(&:custom_emoji_category_id)
+      category_ids = selected.select(&:site?).map(&:custom_emoji_category_id)
       favorite_ids = ::Wxw::EmojiFavorite.where(pack_id: selected.select(&:favorite?).map(&:id)).select(:custom_emoji_id)
       @emojis = @emojis.where(category_id: category_ids).or(@emojis.where(id: favorite_ids))
     elsif @selected_pack_id.present?
       @pack = @packs.find { |pack| pack.id == pack_id }
-      return redirect_to edit_settings_preferences_emoji_favorite_path(@pack) if @pack&.reaction_tray?
-      @emojis = if @pack&.favorite?
-                  @pack.custom_emojis
-                elsif @pack
-                  @emojis.where(category_id: @pack.custom_emoji_category_id)
-                else
-                  @emojis.none
-                end
+      return load_collection if @pack&.personal?
+
+      @emojis = @pack ? @emojis.where(category_id: @pack.custom_emoji_category_id) : @emojis.none
     end
     @emojis = @emojis.merge(CustomEmoji.search(@shortcode)) if @shortcode.present?
     category_order = @packs.filter_map(&:custom_emoji_category_id)
     @emojis = @emojis.in_order_of(:category_id, category_order, filter: false) if @pack.nil? && category_order.any?
-    @emojis = @emojis.order(:shortcode, :id)
-    @emojis = @emojis.page(params[:page])
+    @members = @pagination = @emojis.order(:shortcode, :id).page(params[:page])
   end
 
   def update
@@ -45,7 +43,7 @@ class Settings::Preferences::EmojiPacksController < Settings::Preferences::BaseC
         current_user.settings[::Wxw::EmojiPack::PICKS_KEY] = nil
         current_user.settings[::Wxw::EmojiPack::ORDER_KEY] = nil
       when 'save_order'
-        current_user.settings[::Wxw::EmojiPack::ORDER_KEY] = ::Wxw::EmojiPack.dump_ids(submitted_order_ids)
+        current_user.settings[::Wxw::EmojiPack::ORDER_KEY] = ::Wxw::EmojiPack.dump_ids(order_with_unlisted_packs(@submitted_order))
       end
       current_user.settings_will_change!
       current_user.update(user_params)
@@ -60,16 +58,42 @@ class Settings::Preferences::EmojiPacksController < Settings::Preferences::BaseC
 
   private
 
+  def load_collection
+    results = collection_results
+    @sorting = params[:sort] == '1' && @shortcode.blank?
+    unless @sorting
+      results = @pagination = results.page(params[:page]).per(CustomEmoji.default_per_page)
+      @sort_all = @shortcode.blank? && @pagination.total_pages > 1
+    end
+    @members = @pack.collection_members(results)
+  end
+
+  def collection_results
+    rows = @pack.collection_rows
+    return rows if @shortcode.blank?
+
+    if @pack.reaction?
+      natives = @pack.tray_members.where.not(name: nil).pluck(:name).select { |glyph| native_match?(glyph) }
+      return rows.where(name: natives).or(rows.where(custom_emoji_id: CustomEmoji.search(@shortcode).select(:id)))
+    end
+
+    rows.merge(CustomEmoji.search(@shortcode))
+  end
+
+  def native_match?(glyph)
+    glyph == Wxw::EmojiMembers.unicode(@shortcode) || Wxw::EmojiMembers.english_name(glyph).downcase.include?(@shortcode.downcase)
+  end
+
   def set_packs
-    all_packs = ::Wxw::EmojiPack.management_packs(current_user).reject(&:reaction_tray?)
-    @management_order = all_packs.map(&:id)
-    @default_picks = all_packs.filter_map { |pack| pack.id if pack.favorite? || pack.default_enabled? }
+    @full_order = ::Wxw::EmojiPack.management_packs(current_user).reject(&:reaction?)
+    @default_picks = @full_order.filter_map { |pack| pack.id if pack.favorite? || pack.default_enabled? }
     @saved_picks = ::Wxw::EmojiPack.picked_ids(current_user)
     picked_ids = @saved_picks || @default_picks
     @numbered = ::Wxw::EmojiPack.numbered?(current_user)
-    @packs = ordered_packs(all_packs, ::Wxw::EmojiPack.order_ids(current_user))
-    @pack_icons = ::Wxw::EmojiPack.icon_emojis_for(@packs)
     picked_lookup = picked_ids.index_with(true)
+    @packs = @full_order.reject { |pack| pack.favorite? && !picked_lookup.key?(pack.id) }
+    @management_order = @packs.map(&:id)
+    @pack_icons = ::Wxw::EmojiPack.icon_emojis_for(@packs)
     picked_packs = @packs.select { |pack| picked_lookup.key?(pack.id) }
     @picked_ids = picked_packs.map(&:id)
     @picked_lookup = @picked_ids.index_with(true)
@@ -79,7 +103,7 @@ class Settings::Preferences::EmojiPacksController < Settings::Preferences::BaseC
   end
 
   def after_update_redirect_path
-    settings_preferences_emoji_packs_path
+    params[:sort_scope] == 'favorites' ? settings_preferences_emoji_favorites_path : settings_preferences_emoji_packs_path
   end
 
   def user_params
@@ -112,14 +136,22 @@ class Settings::Preferences::EmojiPacksController < Settings::Preferences::BaseC
   end
 
   def submitted_order_ids
-    raw = params.dig(:user, :emoji_order)
+    raw = params.key?(:pack_order) ? JSON.parse(params.expect(:pack_order)) : params.dig(:user, :emoji_order)
     return unless raw.is_a?(Array) && raw.all?(String)
 
     ids = raw.map { |id| Integer(id, exception: false) }
-    return unless ids.all? { |id| id&.positive? }
-    return unless ids.uniq.size == ids.size && ids.sort == @management_order.sort
+    expected = params[:sort_scope] == 'favorites' ? @full_order.select(&:favorite?).map(&:id) : @management_order
+    return unless ids.size == expected.size && ids.to_set == expected.to_set
 
     ids
+  rescue JSON::ParserError
+    nil
+  end
+
+  def order_with_unlisted_packs(order)
+    visible = order.to_set
+    reordered = order.each
+    @full_order.map { |pack| visible.include?(pack.id) ? reordered.next : pack.id }
   end
 
   def action_from_button
@@ -152,13 +184,6 @@ class Settings::Preferences::EmojiPacksController < Settings::Preferences::BaseC
                           end
   end
 
-  def ordered_packs(all_packs, order_ids)
-    return all_packs unless order_ids
-
-    by_id = all_packs.index_by(&:id)
-    order_ids.filter_map { |id| by_id.delete(id) } + by_id.values
-  end
-
   def normalize(ids)
     selected = ids.index_with(true)
     @packs.filter_map { |pack| pack.id if selected.key?(pack.id) }
@@ -169,7 +194,7 @@ class Settings::Preferences::EmojiPacksController < Settings::Preferences::BaseC
     when 'enable', 'disable'
       !submitted_ids.nil? && (submitted_ids - @management_order).empty?
     when 'save_order'
-      !submitted_order_ids.nil?
+      @submitted_order = submitted_order_ids
     when 'numbered', 'reset'
       true
     else

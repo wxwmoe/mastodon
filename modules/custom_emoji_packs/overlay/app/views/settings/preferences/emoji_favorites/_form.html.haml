@@ -19,11 +19,5 @@
                  required: false,
                  wrapper: :with_block_label
 
-  - if @pack.reaction_tray?
-    .fields-group
-      = label_tag :tray_members, t('wxw_emoji.favorites.shortcodes')
-      = text_area_tag :tray_members, @tray_input || Wxw::EmojiMembers.identifiers(@pack.ordered_tray_keys).join(' '), rows: 4, class: 'text'
-      %p.hint= t('wxw_emoji.favorites.tray_hint')
-
   .actions
     = form.button :button, t('generic.save_changes'), type: :submit

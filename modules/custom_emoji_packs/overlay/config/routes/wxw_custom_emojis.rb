@@ -3,6 +3,7 @@
 namespace :settings do
   namespace :preferences do
     resources :emoji_favorites, path: 'emoji_packs/favorites', except: [:show, :destroy] do
+      post :reorder, on: :member
       collection do
         get :choose
         post :apply

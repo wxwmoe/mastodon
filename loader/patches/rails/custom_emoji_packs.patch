@@ -37,3 +37,27 @@
      resources :suggestions, only: [:index, :destroy]
      resources :scheduled_statuses, only: [:index, :show, :update, :destroy]
      resources :preferences, only: [:index]
+--- a/app/serializers/initial_state_serializer.rb
++++ b/app/serializers/initial_state_serializer.rb
+@@ -29,2 +29,5 @@
+       store[:disable_hover_cards] = object_account_user.setting_disable_hover_cards
++      expansion = object_account_user.settings['web.wxw_emoji_group_expansion']
++      store[:wxw_emoji_group_expansion] = expansion
++      store[:wxw_emoji_favorite_samples] = Wxw::EmojiPack.picker_favorite_samples(object_account_user) if expansion == 'auto'
+       store[:advanced_layout]   = object_account_user.setting_advanced_layout
+--- a/app/views/settings/preferences/appearance/show.html.haml
++++ b/app/views/settings/preferences/appearance/show.html.haml
+@@ -60,4 +60,13 @@
+                    label: I18n.t('simple_form.labels.defaults.setting_emoji_style'),
+                    label_method: ->(emoji_style) { I18n.t("emoji_styles.#{emoji_style}", default: emoji_style) },
++                   wrapper: :with_label,
++                   required: false
++      .input.horizontal-options
++        = ff.input :'web.wxw_emoji_group_expansion',
++                   as: :radio_buttons,
++                   collection: user_settings_collection('web.wxw_emoji_group_expansion'),
++                   label: t('wxw_emoji.preferences.group_expansion.label'),
++                   hint: t('wxw_emoji.preferences.group_expansion.hint'),
++                   label_method: ->(mode) { t("wxw_emoji.preferences.group_expansion.#{mode}") },
+                    wrapper: :with_label,
+                    required: false

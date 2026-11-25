@@ -48,12 +48,10 @@ class Api::V1::WxwCustomEmojisController < Api::BaseController
   end
 
   def serialized_emojis
-    positions = numbered? ? ::Wxw::EmojiPack.picker_packs(packs).each_with_index.to_h : {}
-    width = [positions.size, 1].max.to_s.length
-    emoji_groups.flat_map do |pack, rows|
+    width = emoji_groups.size.to_s.length
+    emoji_groups.flat_map.with_index do |(pack, rows), index|
       name = anonymous? ? pack.name : pack.name_for(I18n.locale)
-      # The native picker sorts category names and shortcodes lexically.
-      name = format('%0*d. ', width, positions.fetch(pack) + 1) + name if numbered?
+      name = format('%0*d. ', width, index + 1) + name if numbered?
 
       rows.map do |emoji|
         REST::WxwCustomEmojiSerializer.new(emoji, category: name, featured_emoji_id: pack.featured_emoji_id).as_json
@@ -64,7 +62,7 @@ class Api::V1::WxwCustomEmojisController < Api::BaseController
   def favorites_cache_key
     return if anonymous?
 
-    personal_packs = ::Wxw::EmojiPack.favorites.where(user_id: current_user.id, reaction_tray: false)
+    personal_packs = ::Wxw::EmojiPack.favorites.where(user_id: current_user.id)
     picked_ids = ::Wxw::EmojiPack.picked_ids(current_user)
     personal_packs = personal_packs.where(id: picked_ids) unless picked_ids.nil?
     values = personal_packs.order(:id).pluck(:id, :featured_emoji_id, :updated_at)
@@ -81,6 +79,7 @@ class Api::V1::WxwCustomEmojisController < Api::BaseController
 
   def emoji_etag
     [
+      'picker-order-v1',
       anonymous? ? nil : I18n.locale,
       anonymous?,
       current_user&.id,

@@ -22,6 +22,7 @@ import SettingsIcon from '@/material-icons/400-24px/settings.svg?react';
 import { emojiToUnicodeHex } from './utils';
 import { isCustomReaction, ReactionImage } from './wxw_reaction_image';
 import { NativePickerEmoji } from './wxw_picker_emoji';
+import { PickerImagesContext } from './wxw_picker_image';
 import { limitTrayRows, mountReactionCategories } from './wxw_reaction_categories';
 import { hasReactionRow, isRemoteReaction, selectReactionRows, visibleReactionRows } from './wxw_reaction_state';
 import { fetchReactionAccounts, reactionPath, reactionsPath, updateReaction, useStatusReactions } from './wxw_reaction_store';
@@ -52,7 +53,7 @@ function PickerItem({ row, pick }) {
   if (!isCustomReaction(row.name)) return <NativePickerEmoji code={row.name} onClick={choose} />;
   return (
     <button type='button' className='emoji-mart-emoji emoji-mart-emoji-custom' title={row.name} aria-label={row.name} onClick={choose}>
-      <ReactionImage row={row} />
+      <ReactionImage row={row} picker />
     </button>
   );
 }
@@ -182,7 +183,7 @@ export function ReactionPicker({ onPick, trigger = undefined, title = undefined,
       pickerRef={pickerRef}
       onPickEmoji={handlePick}
       menuHeader={(pick) => (
-        <>
+        <PickerImagesContext.Provider value={frequentHost?.images ?? null}>
           <Tray pick={pick} />
           {frequentHost && recent.length > 0 && createPortal(
             <section className='emoji-mart-category' aria-label={frequentLabel}>
@@ -191,9 +192,9 @@ export function ReactionPicker({ onPick, trigger = undefined, title = undefined,
                 {recent.map(row => <li key={row.name}><PickerItem row={row} pick={pick} /></li>)}
               </ul>
             </section>,
-            frequentHost,
+            frequentHost.element,
           )}
-        </>
+        </PickerImagesContext.Provider>
       )}
     />
   );

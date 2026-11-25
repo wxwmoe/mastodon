@@ -3,7 +3,37 @@ import ready from './mastodon/ready';
 const itemSelector = '[data-wxw-sortable-item]';
 const handleSelector = '[data-wxw-sortable-handle]';
 
+const setupBatchMoves = (container: HTMLElement) => {
+  const table = container.closest('.batch-table');
+  const buttons =
+    table?.querySelectorAll<HTMLButtonElement>('[data-wxw-move]');
+  if (!table || !buttons?.length) return;
+
+  const selected = 'input[type="checkbox"]:checked';
+  const updateButtons = () => {
+    const empty = !container.querySelector(selected);
+    buttons.forEach((button) => {
+      button.disabled = empty;
+    });
+  };
+  updateButtons();
+  table.addEventListener('change', () => queueMicrotask(updateButtons));
+
+  buttons.forEach((button) => {
+    button.addEventListener('click', () => {
+      const rows = document.createDocumentFragment();
+      container.querySelectorAll(selected).forEach((checkbox) => {
+        const row = checkbox.closest(itemSelector);
+        if (row?.parentElement === container) rows.append(row);
+      });
+      if (button.dataset.wxwMove === 'top') container.prepend(rows);
+      else container.append(rows);
+    });
+  });
+};
+
 const setupSortable = (container: HTMLElement) => {
+  setupBatchMoves(container);
   let active:
     | {
         item: HTMLElement;
@@ -12,7 +42,7 @@ const setupSortable = (container: HTMLElement) => {
     | undefined;
 
   const finish = (event: PointerEvent) => {
-    if (!active || active.pointerId !== event.pointerId) return;
+    if (active?.pointerId !== event.pointerId) return;
 
     active.item.classList.remove('wxw-sortable__item--dragging');
     if (container.hasPointerCapture(event.pointerId)) {
@@ -31,7 +61,7 @@ const setupSortable = (container: HTMLElement) => {
 
     const handle = event.target.closest<HTMLButtonElement>(handleSelector);
     const item = handle?.closest<HTMLElement>(itemSelector);
-    if (!handle || !item || item.parentElement !== container) return;
+    if (!handle || item?.parentElement !== container) return;
 
     event.preventDefault();
     active = { item, pointerId: event.pointerId };
@@ -40,7 +70,7 @@ const setupSortable = (container: HTMLElement) => {
   });
 
   container.addEventListener('pointermove', (event) => {
-    if (!active || active.pointerId !== event.pointerId) return;
+    if (active?.pointerId !== event.pointerId) return;
 
     event.preventDefault();
     const target = document
@@ -73,7 +103,7 @@ const setupSortable = (container: HTMLElement) => {
           return;
 
         const item = handle.closest<HTMLElement>(itemSelector);
-        if (!item || item.parentElement !== container) return;
+        if (item?.parentElement !== container) return;
 
         event.preventDefault();
         const items = Array.from(
@@ -95,4 +125,18 @@ void ready(() => {
   document
     .querySelectorAll<HTMLElement>('[data-wxw-sortable]')
     .forEach(setupSortable);
+
+  const orderForm = document.querySelector<HTMLFormElement>('form[data-wxw-order-field]');
+  const orderField = orderForm?.dataset.wxwOrderField;
+  if (orderForm && orderField) {
+    orderForm.addEventListener('formdata', (event) => {
+      const items = document.querySelectorAll<HTMLElement>(itemSelector);
+      event.formData.set(
+        orderField,
+        JSON.stringify(
+          Array.from(items, (item) => item.dataset.wxwSortableItem),
+        ),
+      );
+    });
+  }
 });

@@ -5,6 +5,12 @@ en:
     reorder_handle: Drag to reorder
     select_all: Select all items on this page
     preferences:
+      group_expansion:
+        label: Emoji picker groups
+        hint: Auto expands your favorite emoji. If you have no favorite collections, it expands all groups.
+        auto: Automatic
+        collapsed: Collapse all
+        expanded: Expand all
       packs_hint: Choose the emoji packs shown in your picker and arrange their order.
       numbered_action: Show numbers
       unnumbered_action: Hide numbers
@@ -14,6 +20,14 @@ en:
       reset: Restore defaults
     favorites:
       title: Personal favorites
+      enable: Enable
+      disable: Disable
+      enabled: Enabled
+      disabled: Disabled
+      choose_ordinary: Select at least one regular collection
+      batch_sort: Bulk reorder
+      move_to_top: Move to top
+      move_to_bottom: Move to bottom
       refresh_icons: Refresh icons
       add_new: New collection
       edit: Edit collection
@@ -24,7 +38,6 @@ en:
       shortcodes: "Shortcodes or emoji"
       shortcodes_hint: "Enter local custom emoji shortcodes. The reaction palette also accepts Twemoji. Separate entries with spaces, commas or line breaks."
       native_tray_only: "Only the reaction palette accepts Unicode emoji."
-      tray_hint: "List the emoji in tray order. Leave the field empty to clear the tray."
       selected_count: "%{count} emoji selected."
       no_selection: Select at least one emoji
       invalid_shortcodes: "Unknown shortcodes or emoji unavailable in Twemoji: %{shortcodes}"
@@ -41,7 +54,7 @@ en:
         edit: Edit emoji pack
         publish: Refresh cache
         refresh: Sync list
-        refreshed: "List synced. Removed %{packs} collections belonging to %{users} users."
+        refreshed: "List synced. Removed %{site_packs} site packs with deleted categories and %{packs} collections belonging to %{users} users."
         reorder: Reorder
         set_section: Set section
         no_selection: Select at least one emoji pack
@@ -73,6 +86,12 @@ ja:
     reorder_handle: ドラッグして並べ替え
     select_all: このページの項目をすべて選択
     preferences:
+      group_expansion:
+        label: 絵文字ピッカーのグループ
+        hint: 自動ではお気に入りの絵文字を展開します。お気に入りがない場合はすべてのグループを展開します。
+        auto: 自動
+        collapsed: すべて折りたたむ
+        expanded: すべて展開
       packs_hint: 絵文字ピッカーに表示するパックを選び、順番を並べ替えます。
       numbered_action: 番号を表示
       unnumbered_action: 番号を隠す
@@ -82,6 +101,14 @@ ja:
       reset: デフォルトに戻す
     favorites:
       title: 個人のお気に入り
+      enable: 有効にする
+      disable: 無効にする
+      enabled: 有効
+      disabled: 無効
+      choose_ordinary: 通常のコレクションを1つ以上選択してください
+      batch_sort: 一括並べ替え
+      move_to_top: 先頭に移動
+      move_to_bottom: 末尾に移動
       refresh_icons: アイコンを更新
       add_new: お気に入りコレクションを作成
       edit: お気に入りコレクションを編集
@@ -92,7 +119,6 @@ ja:
       shortcodes: "ショートコードまたは絵文字"
       shortcodes_hint: "このサーバーのショートコードを空白・コンマ・改行で区切って入力してください。リアクション用パレットには Twemoji の絵文字も追加できます。"
       native_tray_only: "Unicode 絵文字を追加できるのはリアクション用パレットのみです。"
-      tray_hint: "トレイに表示する順に入力してください。空欄にするとトレイが空になります。"
       selected_count: "%{count}個の絵文字を選択しています。"
       no_selection: 絵文字を1つ以上選択してください
       invalid_shortcodes: "不明なショートコードまたは Twemoji 未対応の絵文字：%{shortcodes}"
@@ -109,7 +135,7 @@ ja:
         edit: 絵文字パックを編集
         publish: キャッシュ更新
         refresh: リスト同期
-        refreshed: "リストを同期し、%{users}人のユーザーの%{packs}個のお気に入りコレクションを削除しました。"
+        refreshed: "リストを同期しました。カテゴリが削除されたサイトのパック%{site_packs}個と、%{users}人のユーザーのお気に入りコレクション%{packs}個を削除しました。"
         reorder: 並べ替え
         set_section: グループを設定
         no_selection: 絵文字パックを1つ以上選択してください
@@ -141,6 +167,12 @@ zh-CN:
     reorder_handle: 拖动排序
     select_all: 选择当前页全部项目
     preferences:
+      group_expansion:
+        label: 表情选择器分组
+        hint: 自动展开收藏表情，没有收藏夹时展开所有分组。
+        auto: 自动
+        collapsed: 全部折叠
+        expanded: 全部展开
       packs_hint: 选择要在表情选择器中显示的表情包，并调整它们的顺序。
       numbered_action: 显示序号
       unnumbered_action: 隐藏序号
@@ -150,6 +182,14 @@ zh-CN:
       reset: 恢复默认
     favorites:
       title: 个人收藏
+      enable: 启用
+      disable: 停用
+      enabled: 已启用
+      disabled: 已停用
+      choose_ordinary: 请至少选择一个普通收藏夹
+      batch_sort: 批量排序
+      move_to_top: 移至顶部
+      move_to_bottom: 移至底部
       refresh_icons: 刷新图标
       add_new: 新建收藏夹
       edit: 编辑收藏夹
@@ -160,7 +200,6 @@ zh-CN:
       shortcodes: "短代码或 Emoji"
       shortcodes_hint: "输入本站表情短代码。回应托盘也可以粘贴 Twemoji 支持的表情。多项用空格、逗号或换行分隔。"
       native_tray_only: "原生 emoji 只能加入表情符号托盘。"
-      tray_hint: "按托盘的显示顺序填写，留空可清空托盘。"
       selected_count: "%{count} 个表情已选择"
       no_selection: 请选择至少一个表情
       invalid_shortcodes: "以下短代码不存在或表情不在 Twemoji 中：%{shortcodes}"
@@ -177,7 +216,7 @@ zh-CN:
         edit: 编辑表情包
         publish: 刷新缓存
         refresh: 同步列表
-        refreshed: "列表已同步，清理了 %{users} 个用户的 %{packs} 个收藏夹。"
+        refreshed: "列表已同步，清理了 %{site_packs} 个分类已删除的站点包，以及 %{users} 个用户的 %{packs} 个收藏夹。"
         reorder: 重新排序
         set_section: 设置分组
         no_selection: 请至少选择一个表情包
@@ -209,6 +248,12 @@ zh-HK:
     reorder_handle: 拖曳排序
     select_all: 選取此頁所有項目
     preferences:
+      group_expansion:
+        label: 表情選擇器分組
+        hint: 自動展開收藏表情，沒有收藏夾時展開所有分組。
+        auto: 自動
+        collapsed: 全部摺疊
+        expanded: 全部展開
       packs_hint: 選擇要在表情選擇器中顯示的表情包，並調整它們的順序。
       numbered_action: 顯示序號
       unnumbered_action: 隱藏序號
@@ -218,6 +263,14 @@ zh-HK:
       reset: 還原預設
     favorites:
       title: 個人收藏
+      enable: 啟用
+      disable: 停用
+      enabled: 已啟用
+      disabled: 已停用
+      choose_ordinary: 請至少選取一個普通收藏夾
+      batch_sort: 批量排序
+      move_to_top: 移至頂部
+      move_to_bottom: 移至底部
       refresh_icons: 重新整理圖示
       add_new: 新建收藏夾
       edit: 編輯收藏夾
@@ -228,7 +281,6 @@ zh-HK:
       shortcodes: "短代碼或 Emoji"
       shortcodes_hint: "輸入本站表情短代碼。回應托盤也可以貼上 Twemoji 支援的表情。多項用空格、逗號或換行分隔。"
       native_tray_only: "原生 emoji 只能加入表情符號托盤。"
-      tray_hint: "按托盤的顯示順序填寫，留空可清空托盤。"
       selected_count: "%{count} 個表情已選取"
       no_selection: 請至少選取一個表情
       invalid_shortcodes: "以下短代碼不存在或表情不在 Twemoji 中：%{shortcodes}"
@@ -245,7 +297,7 @@ zh-HK:
         edit: 編輯表情包
         publish: 重新整理快取
         refresh: 同步列表
-        refreshed: "列表已同步，清理了 %{users} 個用戶的 %{packs} 個收藏夾。"
+        refreshed: "列表已同步，清理了 %{site_packs} 個分類已刪除的站點包，以及 %{users} 個用戶的 %{packs} 個收藏夾。"
         reorder: 重新排序
         set_section: 設定分組
         no_selection: 請至少選取一個表情包
@@ -277,6 +329,12 @@ zh-TW:
     reorder_handle: 拖曳排序
     select_all: 選取此頁所有項目
     preferences:
+      group_expansion:
+        label: 表情選擇器分組
+        hint: 自動展開收藏表情，沒有收藏夾時展開所有分組。
+        auto: 自動
+        collapsed: 全部摺疊
+        expanded: 全部展開
       packs_hint: 選擇要在表情選擇器中顯示的表情包，並調整它們的順序。
       numbered_action: 顯示序號
       unnumbered_action: 隱藏序號
@@ -286,6 +344,14 @@ zh-TW:
       reset: 還原預設
     favorites:
       title: 個人收藏
+      enable: 啟用
+      disable: 停用
+      enabled: 已啟用
+      disabled: 已停用
+      choose_ordinary: 請至少選取一個普通收藏夾
+      batch_sort: 批次排序
+      move_to_top: 移至頂部
+      move_to_bottom: 移至底部
       refresh_icons: 重新整理圖示
       add_new: 新增收藏夾
       edit: 編輯收藏夾
@@ -296,7 +362,6 @@ zh-TW:
       shortcodes: "短代碼或 Emoji"
       shortcodes_hint: "輸入本站表情短代碼。回應托盤也可以貼上 Twemoji 支援的表情。多項用空格、逗號或換行分隔。"
       native_tray_only: "原生 emoji 只能加入表情符號托盤。"
-      tray_hint: "按托盤的顯示順序填寫，留空可清空托盤。"
       selected_count: "%{count} 個表情已選取"
       no_selection: 請至少選取一個表情
       invalid_shortcodes: "以下短代碼不存在或表情不在 Twemoji 中：%{shortcodes}"
@@ -313,7 +378,7 @@ zh-TW:
         edit: 編輯表情包
         publish: 重新整理快取
         refresh: 同步列表
-        refreshed: "列表已同步，清理了 %{users} 個使用者的 %{packs} 個收藏夾。"
+        refreshed: "列表已同步，清理了 %{site_packs} 個分類已刪除的站點包，以及 %{users} 個使用者的 %{packs} 個收藏夾。"
         reorder: 重新排序
         set_section: 設定分組
         no_selection: 請至少選取一個表情包

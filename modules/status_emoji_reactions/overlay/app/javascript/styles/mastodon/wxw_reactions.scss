@@ -181,50 +181,8 @@
     opacity: 1;
   }
 
-  .emoji-mart-category:has(.wxw-reaction-category-toggle) {
-    &:not(:has(.wxw-reaction-category-toggle[aria-expanded='true'])) .emoji-mart-category-list {
-      display: none;
-    }
-
-    .emoji-mart-category-label span {
-      padding-inline-end: 24px;
-    }
-  }
-
   &:has(input[type='search']:not(:placeholder-shown)) .wxw-reaction-frequent {
     display: none;
-  }
-}
-
-.wxw-reaction-category-toggle {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-
-  &::after {
-    content: '';
-    position: absolute;
-    inset-inline-end: 9px;
-    top: calc(50% - 4px);
-    width: 5px;
-    height: 5px;
-    border: solid currentColor;
-    border-width: 0 1.5px 1.5px 0;
-    transform: rotate(45deg);
-  }
-
-  &[aria-expanded='true']::after {
-    top: calc(50% - 1px);
-    transform: rotate(225deg);
-  }
-
-  &:focus-visible {
-    outline: var(--outline-focus-default);
-    outline-offset: -2px;
   }
 }
 

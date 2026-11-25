@@ -16,14 +16,16 @@ afterEach(() => {
   settings.autoPlayGif = false;
 });
 
-it('selects the animated original for a remote reaction with autoplay on', () => {
+it('selects the animated original for a remote reaction and a queued picker item with autoplay on', () => {
   settings.autoPlayGif = true;
   const row = { name: 'cat@peer.test', url: '/cat.gif', static_url: '/cat.png' };
-  render(<ReactionImage row={row} />);
+  const { rerender } = render(<ReactionImage row={row} />);
   const img = () => screen.getByRole('img', { name: ':cat@peer.test:' });
   expect(img().getAttribute('src')).toBe('/cat.gif');
   fireEvent.mouseLeave(img());
   expect(img().getAttribute('src')).toBe('/cat.gif');
+  rerender(<ReactionImage row={row} picker />);
+  expect(img().dataset.src).toBe('/cat.gif');
 });
 
 it('uses the surrounding Mastodon hover area for announcement reactions', () => {

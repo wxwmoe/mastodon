@@ -153,6 +153,9 @@ function createPreview(target: HTMLImageElement) {
 }
 
 export function setupCustomEmojiPreview() {
+  const { pathname } = window.location;
+  if (pathname === '/settings' || pathname.startsWith('/settings/')) return;
+
   document.addEventListener('pointerover', (event) => {
     const target = getPreviewSource(event.target);
 

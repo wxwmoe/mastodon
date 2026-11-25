@@ -371,7 +371,7 @@ RSpec.describe 'Status emoji reactions' do
     expect(Wxw::EmojiPack.where(user: user)).to be_empty
     2.times { post '/api/v1/wxw/emoji/reactions', headers: headers }
     tray = Wxw::EmojiPack.where(user: user).sole
-    expect(response.parsed_body['edit_url']).to eq(edit_settings_preferences_emoji_favorite_path(tray))
+    expect(response.parsed_body['edit_url']).to eq(search_settings_preferences_emoji_packs_path(pack_id: tray.id))
     sign_in user
     patch settings_preferences_emoji_favorite_path(tray), params: { wxw_emoji_pack: { name: 'My palette' } }
     expect(tray.reload.name).to eq 'My palette'
@@ -387,7 +387,7 @@ RSpec.describe 'Status emoji reactions' do
     get '/api/v1/wxw/emoji/reactions', headers: headers.merge('If-None-Match' => empty_tag)
     expect(response).to have_http_status(200)
     expect(response.parsed_body.pluck('name')).to eq %w(👍 ❤️ 😆 🤔 😮 🎉 💢 😥 😇 🍮)
-    expect(Wxw::EmojiPack.where(user: user, reaction_tray: true)).to be_empty
+    expect(Wxw::EmojiPack.where(user: user, role: :reaction)).to be_empty
   end
 
   it 'validates the private palette against its visible items, order and owner' do
@@ -418,12 +418,12 @@ RSpec.describe 'Status emoji reactions' do
     expect(response).to have_http_status(304)
 
     emoji = Fabricate(:custom_emoji)
-    tray = Wxw::EmojiPack.create!(user: user, name: 'Tray', reaction_tray: true)
+    tray = Wxw::EmojiPack.create!(user: user, name: 'Tray', role: :reaction)
     tray.add_tray_members!([emoji.id, '🍮'])
     get palette, headers: headers.merge('If-None-Match' => etag)
     expect(response.parsed_body.pluck('name')).to eq([emoji.shortcode, '🍮'])
     etag = response.headers.fetch('ETag')
-    tray.tray_members.find_by!(name: '🍮').update!(position: 0)
+    tray.reorder_members!(['🍮', emoji.id.to_s])
     get palette, headers: headers.merge('If-None-Match' => etag)
     expect(response.parsed_body.pluck('name')).to eq(['🍮', emoji.shortcode])
     etag = response.headers.fetch('ETag')

@@ -7,6 +7,10 @@ class Wxw::EmojiFavorite < ApplicationRecord
   belongs_to :custom_emoji
   belongs_to :user
 
+  scope :in_display_order, -> {
+    joins(:custom_emoji).order(:position, 'custom_emojis.shortcode', :id)
+  }
+
   before_validation :assign_user
   validates :custom_emoji_id, uniqueness: { scope: :user_id }
   validate :personal_pack_and_local_emoji

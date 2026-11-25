@@ -52,6 +52,25 @@ RSpec.describe Wxw::EmojiPack do
   end
 
   describe '.refresh!' do
+    it 'removes site packs and translations only when their upstream category has disappeared' do
+      empty_pack = public_pack
+      stale_category = Fabricate(:custom_emoji_category)
+      stale_pack = described_class.create!(name: 'Retired', custom_emoji_category: stale_category)
+      stale_translation = stale_pack.translations.create!(language: 'ja', name: '廃止')
+      translation = empty_pack.translations.create!(language: 'ja', name: '空')
+      favorite = described_class.create!(name: 'Mine', user: user)
+      tray = described_class.create!(name: 'Tray', user: user, role: :reaction)
+
+      stale_category.destroy!
+      expect(described_class.exists?(stale_pack.id)).to be true
+      expect(described_class.refresh!.fetch(:site_packs)).to eq(1)
+      expect(described_class.exists?(stale_pack.id)).to be false
+      expect(Wxw::EmojiTranslation.exists?(stale_translation.id)).to be false
+      expect(Wxw::EmojiTranslation.exists?(translation.id)).to be true
+      expect(described_class.where(id: [empty_pack, favorite, tray]).count).to eq(3)
+      expect(described_class.refresh!.fetch(:site_packs)).to eq(0)
+    end
+
     it 'continues importing when another refresh creates a pack before uniqueness validation' do
       category
       later_category = Fabricate(:custom_emoji_category)
@@ -170,7 +189,7 @@ RSpec.describe Wxw::EmojiPack do
         owner.update_column(:settings, owner.settings)
       end
 
-      expect(described_class.refresh!).to eq(users: 1, packs: 1)
+      expect(described_class.refresh!).to eq(users: 1, packs: 1, site_packs: 0)
 
       expect(described_class.exists?(packs.first.id)).to be false
       expect(Wxw::EmojiFavorite.exists?(member.id)).to be false
@@ -182,13 +201,40 @@ RSpec.describe Wxw::EmojiPack do
         expect(described_class.order_ids(owner)).to eq([pack.id])
         expect(described_class.numbered?(owner)).to be false
       end
-      expect(described_class.refresh!).to eq(users: 0, packs: 0)
+      expect(described_class.refresh!).to eq(users: 0, packs: 0, site_packs: 0)
     end
   end
 
   describe 'database ownership constraints' do
+    it 'restricts deleting a referenced section, and permits ungrouping the pack' do
+      section = Wxw::EmojiSection.create!(name: 'Animals')
+      public_pack.update!(section: section)
+      expect do
+        Wxw::EmojiSection.transaction(requires_new: true) { Wxw::EmojiSection.where(id: section.id).delete_all }
+      end.to raise_error(ActiveRecord::StatementInvalid) { |error|
+        expect(error.cause).to be_a(PG::RestrictViolation).or be_a(PG::ForeignKeyViolation)
+      }
+      public_pack.update!(section: nil)
+      expect { section.reload.destroy! }.to change(Wxw::EmojiSection, :count).by(-1)
+    end
+
+    it 'persists each pack role and rejects mismatched owners and duplicate reaction trays' do
+      ordinary = described_class.create!(name: 'Collection', user: user)
+      tray = described_class.reaction.create!(name: 'Tray', user: user)
+      expect([public_pack, ordinary, tray].map { |pack| pack.reload.role }).to eq(%w(site favorite reaction))
+      expect(described_class.personal.where(user: user)).to contain_exactly(ordinary, tray)
+      expect(tray.favorites.build(custom_emoji: Fabricate(:custom_emoji))).not_to be_valid
+
+      expect do
+        described_class.transaction(requires_new: true) { ordinary.update_column(:role, :site) }
+      end.to raise_error(ActiveRecord::StatementInvalid, /wxw_emoji_pack_role_owner/)
+      expect do
+        described_class.transaction(requires_new: true) { ordinary.update_column(:role, :reaction) }
+      end.to raise_error(ActiveRecord::RecordNotUnique)
+    end
+
     it 'keeps tray membership independent, unique and tied to the original custom emoji' do
-      tray = described_class.create!(user: user, name: 'Mine', reaction_tray: true)
+      tray = described_class.create!(user: user, name: 'Mine', role: :reaction)
       emoji = Fabricate(:custom_emoji)
       other = described_class.create!(user: user, name: 'Favorites')
       other.favorites.create!(custom_emoji: emoji)

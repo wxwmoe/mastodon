@@ -22,13 +22,13 @@ class Api::V1::WxwReactionTraysController < Api::BaseController
     pack = current_user.with_lock do
       trays.first || trays.create!(name: I18n.t('wxw_reactions.tray')).tap { |tray| tray.add_tray_members!(DEFAULT_TRAY) }
     end
-    render json: { edit_url: edit_settings_preferences_emoji_favorite_path(pack) }
+    render json: { edit_url: search_settings_preferences_emoji_packs_path(pack_id: pack.id) }
   end
 
   private
 
   def trays
-    Wxw::EmojiPack.where(user: current_user, reaction_tray: true)
+    Wxw::EmojiPack.reaction.where(user: current_user)
   end
 
   def tray_rows(pack)

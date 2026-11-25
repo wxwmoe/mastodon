@@ -403,12 +403,11 @@
      object.sample_accounts.pluck(:id).map(&:to_s)
 --- a/app/views/settings/preferences/appearance/show.html.haml
 +++ b/app/views/settings/preferences/appearance/show.html.haml
-@@ -60,4 +60,15 @@
-                    label: I18n.t('simple_form.labels.defaults.setting_emoji_style'),
-                    label_method: ->(emoji_style) { I18n.t("emoji_styles.#{emoji_style}", default: emoji_style) },
+@@ -69,4 +69,14 @@
+                    hint: t('wxw_emoji.preferences.group_expansion.hint'),
+                    label_method: ->(mode) { t("wxw_emoji.preferences.group_expansion.#{mode}") },
 +                   wrapper: :with_label,
 +                   required: false
-+
 +      .input.horizontal-options
 +        = ff.input :'web.wxw_reaction_order',
 +                   as: :radio_buttons,

@@ -1,0 +1,6 @@
+- if emoji.is_a?(String)
+  = image_tag full_asset_url("/emoji/#{Wxw::EmojiMembers::ARTWORK.fetch(emoji)}.svg"), class: 'wxw-custom-emoji-image', alt: '', loading: 'lazy', width: 50, height: 50
+- elsif emoji
+  = image_tag full_asset_url(emoji.image.url(:static)), class: 'custom-emoji wxw-custom-emoji-image', alt: ":#{emoji.shortcode}:", loading: 'lazy', data: { original: full_asset_url(emoji.image.url), static: full_asset_url(emoji.image.url(:static)) }
+- else
+  = material_symbol 'mood'

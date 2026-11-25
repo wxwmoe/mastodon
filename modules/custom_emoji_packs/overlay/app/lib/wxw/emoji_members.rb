@@ -9,6 +9,21 @@ module Wxw::EmojiMembers
     NATIVE[ARTWORK[value]]
   end
 
+  def self.english_name(emoji)
+    @english_names ||= begin
+      dataset = 'node_modules/emojibase-data/en/compact.json'
+      file = Rails.root.join(dataset)
+      unless file.file?
+        manifest = JSON.load_file(Rails.root.join(Vite.config.manifest_path))
+        file = Rails.root.join(Vite.config.out_dir, manifest.fetch("../../#{dataset}").fetch('file'))
+      end
+      JSON.load_file(file).each_with_object({}) do |entry, names|
+        [entry, *entry['skins']].each { |item| names[item.fetch('unicode').delete("\uFE0F")] = item.fetch('label') }
+      end
+    end
+    @english_names.fetch(emoji.delete("\uFE0F"))
+  end
+
   def self.parse(input, selected_ids: [], scope: CustomEmoji.listed)
     tokens = input.split(/[[:space:],，]+/).reject(&:empty?)
     codes = tokens.to_h { |token| [token, token.delete_prefix(':').delete_suffix(':')] }
@@ -26,10 +41,5 @@ module Wxw::EmojiMembers
       end
     end
     [members.uniq, invalid.uniq]
-  end
-
-  def self.identifiers(items)
-    by_id = CustomEmoji.listed.where(id: items.grep(Integer)).pluck(:id, :shortcode).to_h
-    items.filter_map { |item| item.is_a?(Integer) ? (":#{by_id[item]}:" if by_id.key?(item)) : item }
   end
 end

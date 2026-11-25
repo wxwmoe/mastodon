@@ -130,3 +130,218 @@
  
      if (onPickEmoji) {
        onPickEmoji(emoji);
+--- a/app/javascript/mastodon/initial_state.ts
++++ b/app/javascript/mastodon/initial_state.ts
+@@ -35,2 +35,4 @@
+   source_url: string;
++  wxw_emoji_group_expansion?: 'auto' | 'collapsed' | 'expanded';
++  wxw_emoji_favorite_samples?: string[];
+   streaming_api_base_url: string;
+--- a/app/javascript/mastodon/features/emoji/emoji_picker.tsx
++++ b/app/javascript/mastodon/features/emoji/emoji_picker.tsx
+@@ -2,18 +2,20 @@
+ 
+ import type { EmojiProps, PickerProps } from 'emoji-mart';
+ import EmojiRaw from 'emoji-mart/dist-es/components/emoji/nimble-emoji';
+-import PickerRaw from 'emoji-mart/dist-es/components/picker/nimble-picker';
+ 
++import { useAppSelector } from '@/mastodon/store/typed_functions';
+ import { assetHost } from '@/mastodon/utils/config';
+ 
+ import { EMOJI_MODE_NATIVE } from './constants';
+ import EmojiData from './emoji_data.json';
+ import { useEmojiAppState } from './mode';
+ import { usePickerEmojis } from './picker';
++import { useRepairEmojiUsage } from './wxw_favorites';
++import GroupedPicker from './wxw_grouped_picker';
+ 
+ const backgroundImageFnDefault = () => `${assetHost}/emoji/sheet_16_0.png`;
+ 
+ export const Picker: FC<PickerProps> = ({
+   set = 'twitter',
+   sheetSize = 32,
+   sheetColumns = 62,
+@@ -23,9 +25,12 @@
+ }) => {
+   const { mode } = useEmojiAppState();
+   const { categories, emojis } = usePickerEmojis();
++  const catalog = useAppSelector(state => state.emojis.customEtag);
++  if (useRepairEmojiUsage()) return null;
+ 
+   return (
+-    <PickerRaw
++    <GroupedPicker
++      key={catalog}
+       data={EmojiData}
+       custom={emojis}
+       include={categories}
+--- a/app/javascript/mastodon/features/emoji/types.ts
++++ b/app/javascript/mastodon/features/emoji/types.ts
+@@ -34,7 +34,7 @@
+   assetHost: string;
+ }
+ 
+-export type CustomEmojiData = ApiCustomEmojiJSON & { tokens: string[] };
++export type CustomEmojiData = ApiCustomEmojiJSON & { tokens: string[]; pickerOrder?: number };
+ export interface UnicodeEmojiData extends Omit<
+   CompactEmoji,
+   'emoticon' | 'skins' | 'tags'
+--- a/app/javascript/mastodon/features/emoji/loader.ts
++++ b/app/javascript/mastodon/features/emoji/loader.ts
+@@ -71,13 +71,12 @@
+   const etag = response.headers.get('ETag');
+   if (etag) {
+     log('Custom emoji data fetched successfully, storing etag %s', etag);
+-    await putCacheValue('custom', etag);
+   } else {
+     log('No etag found in response for custom emoji data');
+   }
+ 
+   const emojis = (await response.json()) as CustomEmojiData[];
+-  await putCustomEmojiData({ emojis, clear: true });
++  await putCustomEmojiData({ emojis, clear: true, etag });
+   return emojis;
+ }
+ 
+--- a/app/javascript/mastodon/features/emoji/database.ts
++++ b/app/javascript/mastodon/features/emoji/database.ts
+@@ -77,22 +77,30 @@
+ export async function putCustomEmojiData({
+   emojis,
+   clear = false,
++  etag,
+ }: {
+   emojis: ApiCustomEmojiJSON[];
+   clear?: boolean;
++  etag?: string | null;
+ }) {
+   const db = await loadDB();
+-  const trx = db.transaction('custom', 'readwrite');
++  const trx = db.transaction(['custom', 'etags'], 'readwrite');
++  const store = trx.objectStore('custom');
+ 
+   // When importing from the API, clear everything first.
+   if (clear) {
+-    await trx.store.clear();
++    await store.clear();
+     log('Cleared existing custom emojis in database');
+   }
+ 
+   await Promise.all(
+-    emojis.map((emoji) => trx.store.put(transformCustomEmojiData(emoji))),
+-  );
++    emojis.map((emoji, index) => {
++      const data = transformCustomEmojiData(emoji);
++      if (etag) data.pickerOrder = index;
++      return store.put(data);
++    }),
++  );
++  if (etag) await trx.objectStore('etags').put(etag, 'custom');
+   await trx.done;
+ 
+   log('Imported %d custom emojis into database', emojis.length);
+@@ -188,13 +196,14 @@
+   return db.getAllKeys('custom', keyRange, chunkSize);
+ }
+ 
+-export async function loadAllCustomEmoji() {
+-  const db = await loadDB();
+-  const cacheValue = await db.get('etags', 'custom');
+-  if (!cacheValue) {
+-    return null;
+-  }
+-  return db.getAll('custom');
++export async function loadAllCustomEmoji(previousEtag: string | null) {
++  const db = await loadDB();
++  const trx = db.transaction(['custom', 'etags']);
++  const etag = await trx.objectStore('etags').get('custom');
++  if (!etag || etag === previousEtag) return null;
++  const emojis = await trx.objectStore('custom').getAll();
++  emojis.sort((a, b) => (a.pickerOrder ?? Infinity) - (b.pickerOrder ?? Infinity));
++  return { etag, emojis };
+ }
+ 
+ export async function loadLegacyShortcodesByShortcode(shortcode: string) {
+--- a/app/javascript/mastodon/reducers/slices/emojis.ts
++++ b/app/javascript/mastodon/reducers/slices/emojis.ts
+@@ -11,6 +11,7 @@
+   custom: Record<string, Pick<ApiCustomEmojiJSON, 'url' | 'static_url'>>;
+   customCategories: Record<string, string[]>; // { name: shortcodes[] }
+   customLoaded: boolean;
++  customEtag: string | null;
+   localesLoaded: Locale[];
+ }
+ 
+@@ -18,6 +19,7 @@
+   custom: {},
+   customCategories: {},
+   customLoaded: false,
++  customEtag: null,
+   localesLoaded: [],
+ };
+ 
+@@ -35,11 +37,15 @@
+   extraReducers(builder) {
+     builder.addAsyncThunk(loadCustomEmojis, {
+       fulfilled(state, action) {
+-        if (!action.payload?.length) {
++        if (!action.payload || action.payload.etag === state.customEtag) {
+           return;
+         }
+ 
+-        for (const emoji of action.payload) {
++        state.custom = {};
++        state.customCategories = {};
++        state.customEtag = action.payload.etag;
++        state.customLoaded = true;
++        for (const emoji of action.payload.emojis) {
+           const { shortcode, category, url, static_url } = emoji;
+           state.custom[shortcode] = {
+             url,
+@@ -48,12 +54,8 @@
+ 
+           if (category) {
+             state.customCategories[category] ??= [];
+-            if (!state.customCategories[category].includes(shortcode)) {
+-              state.customCategories[category].push(shortcode);
+-            }
++            state.customCategories[category].push(shortcode);
+           }
+-
+-          state.customLoaded = true;
+         }
+       },
+     });
+@@ -65,9 +67,9 @@
+ 
+ export const loadCustomEmojis = createAsyncThunk(
+   `${emojisSlice.name}/loadCustomEmojis`,
+-  async () => {
++  async (_, { getState }) => {
+     const { loadAllCustomEmoji } =
+       await import('@/mastodon/features/emoji/database');
+-    return loadAllCustomEmoji();
++    return loadAllCustomEmoji(getState().emojis.customEtag);
+   },
+ );
+--- a/app/javascript/mastodon/features/emoji/picker.ts
++++ b/app/javascript/mastodon/features/emoji/picker.ts
+@@ -95,7 +95,8 @@
+     }
+ 
+     const customEmojis: CustomEmoji[] = [];
+-    for (const shortcode in emojis) {
++    // Category arrays preserve directory order, including numeric shortcodes.
++    for (const shortcode of new Set([...categoryMap.keys(), ...Object.keys(emojis)])) {
+       const emoji = emojis[shortcode];
+       if (!emoji) {
+         continue;
+--- a/app/javascript/mastodon/service_worker/caching.ts
++++ b/app/javascript/mastodon/service_worker/caching.ts
+@@ -31,2 +31,6 @@
+   } else if (event.request.destination === 'image') {
++    // The HTTP image cache shares emoji across pickers and releases unfinished requests on close.
++    if (url.pathname.includes('/custom_emojis/images/') || /\/emoji\/[a-f0-9-]+(?:_border)*\.svg$/i.test(url.pathname)) {
++      return;
++    }
+     event.respondWith(cacheFirst({ event, name: 'images', ttl: DAY * 7 }));

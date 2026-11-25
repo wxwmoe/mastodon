@@ -20,13 +20,27 @@ RSpec.describe 'Personal emoji packs' do
       uncollected
     end
 
-    it 'keeps the native reaction palette out of the compose picker' do
-      tray = Wxw::EmojiPack.create!(user: user, name: 'Palette', reaction_tray: true)
+    it 'keeps the native reaction palette out of the custom emoji directory' do
+      tray = Wxw::EmojiPack.create!(user: user, name: 'Palette', role: :reaction)
       tray.add_tray_members!(['🍮'])
       expect(Wxw::EmojiPack.selection_for(user)).not_to include(tray)
       get api_v1_custom_emojis_path, headers: headers
       expect(response.parsed_body.pluck('shortcode')).to contain_exactly(emoji.shortcode, uncollected.shortcode)
       expect(response.parsed_body.pluck('category')).to contain_exactly('1. Alpha', '2. Site')
+    end
+
+    it 'reflects a saved collection order on the next conditional directory request' do
+      second = Fabricate(:custom_emoji, category: category, shortcode: 'apple')
+      hidden = Fabricate(:custom_emoji, category: category, shortcode: 'hidden', visible_in_picker: false)
+      first_pack.favorites.create!(custom_emoji: second)
+      first_pack.favorites.create!(custom_emoji: hidden)
+      get api_v1_custom_emojis_path, headers: headers
+      etag = response.headers.fetch('ETag')
+      expect(response.parsed_body.pluck('shortcode')).to eq %w(apple shared aardvark)
+      first_pack.reorder_members!([emoji.id, hidden.id, second.id].map(&:to_s))
+      get api_v1_custom_emojis_path, headers: headers.merge('If-None-Match' => etag)
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.pluck('shortcode')).to eq %w(shared apple aardvark)
     end
 
     it 'orders groups by number and emojis by shortcode, emitting each emoji once and omitting empty packs' do
@@ -225,6 +239,75 @@ RSpec.describe 'Personal emoji packs' do
 
     before { sign_in user }
 
+    it 'paginates both management lists at 40 and sorts all eligible groups across pages' do
+      favorites = Array.new(42) { |i| Wxw::EmojiPack.favorite.create!(user: user, name: format('Group %02d', i)) }
+      tray = Wxw::EmojiPack.reaction.create!(user: user, name: 'Pinned')
+      disabled, *enabled = favorites.map(&:id)
+      pack_order = [enabled.first, public_pack.id, disabled, *enabled.drop(1)]
+      user.settings[Wxw::EmojiPack::ORDER_KEY] = Wxw::EmojiPack.dump_ids(pack_order)
+      user.settings[Wxw::EmojiPack::PICKS_KEY] = Wxw::EmojiPack.dump_ids([public_pack.id, *enabled])
+      user.update_column(:settings, user.settings)
+
+      [
+        [settings_preferences_emoji_packs_path, pack_order - [disabled], false],
+        [settings_preferences_emoji_favorites_path, [tray.id, *(pack_order - [public_pack.id])], true],
+      ].each do |path, expected, personal|
+        row_ids = -> { response.parsed_body.css('.wxw-emoji-pack-list__name').map { |node| node['id'].delete_prefix('emoji_pack_name_').to_i } }
+        get path
+        expect(row_ids.call).to eq(expected.first(40))
+        expect(response.parsed_body.at_css('a[href*="sort=1"]').text).to include(I18n.t('wxw_emoji.favorites.batch_sort'))
+        expect(response.parsed_body.css('[data-wxw-move], [data-wxw-sortable-handle]')).to be_empty
+        get path, params: { page: 2 }
+        expect(row_ids.call).to eq(expected.drop(40))
+        get path, params: { sort: 1 }
+        expect(row_ids.call).to eq(expected)
+        expect(response.parsed_body.css('[data-wxw-sortable-item]').size).to eq(expected.size - (personal ? 1 : 0))
+      end
+
+      patch settings_preferences_emoji_packs_path, params: { save_order: '1', sort_scope: 'favorites', pack_order: favorites.reverse.map { |pack| pack.id.to_s }.to_json }
+      expect(response).to redirect_to(settings_preferences_emoji_favorites_path)
+      reversed = favorites.reverse.map(&:id)
+      reversed.insert(1, public_pack.id)
+      expect(Wxw::EmojiPack.order_ids(user.reload)).to eq(reversed)
+      visible = (reversed - [disabled]).rotate(2)
+      patch settings_preferences_emoji_packs_path, params: { save_order: '1', pack_order: visible.map(&:to_s).to_json }
+      expect(response).to redirect_to(settings_preferences_emoji_packs_path)
+      expect(Wxw::EmojiPack.order_ids(user.reload)).to eq(visible.dup.insert(reversed.index(disabled), disabled))
+      [visible.drop(1), visible + [tray.id], visible.map { visible.first }].each do |invalid|
+        patch settings_preferences_emoji_packs_path, params: { save_order: '1', pack_order: invalid.map(&:to_s).to_json }
+        expect(response).to have_http_status(:unprocessable_content)
+      end
+      expect(Wxw::EmojiPack.order_ids(user.reload)).to eq(visible.dup.insert(reversed.index(disabled), disabled))
+    end
+
+    it 'disables favorite collections in the directory and sort page, and restores them with their members and position' do
+      public_pack
+      second_pack
+      first_pack.favorites.create!(custom_emoji: emoji)
+      tray = Wxw::EmojiPack.create!(user: user, name: 'Tray', role: :reaction)
+      tray.add_tray_members!(['🍮'])
+      get api_v1_custom_emojis_path
+      etag = response.headers.fetch('ETag')
+      post batch_settings_preferences_emoji_favorites_path, params: { disable: '1', pack_ids: [first_pack.id, second_pack.id, tray.id] }
+      expect(response).to redirect_to(settings_preferences_emoji_favorites_path)
+      follow_redirect!
+      expect(response.parsed_body.css('.wxw-emoji-pack-list__section-name').map(&:text)).to eq([I18n.t('wxw_emoji.favorites.disabled')] * 2)
+      get settings_preferences_emoji_packs_path
+      expect(response.parsed_body.css('input[name="user[emoji_order][]"]').pluck('value')).to eq([public_pack.id.to_s])
+      get api_v1_custom_emojis_path, headers: { 'If-None-Match' => etag }
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.map { |row| [row['shortcode'], row['category']] }).to eq([['shared', '1. Site']])
+      patch settings_preferences_emoji_packs_path, params: { save_order: '1', user: { emoji_order: [public_pack.id] } }
+      expect(Wxw::EmojiPack.order_ids(user.reload)).to eq([first_pack.id, second_pack.id, public_pack.id])
+      post batch_settings_preferences_emoji_favorites_path, params: { enable: '1', pack_ids: [first_pack.id] }
+      get settings_preferences_emoji_packs_path
+      expect(response.parsed_body.css('input[name="user[emoji_order][]"]').pluck('value')).to eq([first_pack.id, public_pack.id].map(&:to_s))
+      get api_v1_custom_emojis_path
+      expect(response.parsed_body.pluck('category')).to eq(['1. Alpha'])
+      expect(first_pack.collection_members).to eq([emoji])
+      expect(tray.collection_members).to eq(['🍮'])
+    end
+
     it 'enables favorites and public defaults without enabling other public packs' do
       public_pack
       first_pack.favorites.create!(custom_emoji: emoji)
@@ -410,10 +493,12 @@ RSpec.describe 'Personal emoji packs' do
       expect(response).to have_http_status(200)
       search = Nokogiri::HTML(response.body)
       expect(search.css('samp.wxw-emoji-picker__label').map { |label| label.text.strip }).to eq(%w(:another: :manual: :shared:))
-      expect(search.css('.batch-table__toolbar button').map { |button| button['name'] }).to eq(%w(add remove))
+      expect(search.css('.batch-table__toolbar button').filter_map { |button| button['name'] }).to eq(%w(add remove))
       expect(search.at_css("form[action='#{choose_settings_preferences_emoji_favorites_path}']")['method']).to eq('get')
       expect(search.at_css('input[name="target_pack_id"]')['value']).to eq(pack.id.to_s)
-      expect(search.css('.wxw-sortable, [draggable], input[name="order[]"], input[name="visible_ids[]"]')).to be_empty
+      expect(search.css('[data-wxw-sortable-handle]').size).to eq(3)
+      expect(search.css('[data-wxw-move]')).to be_empty
+      expect(search.at_css('a[href*="sort=1"]')).to be_present
       search.css('.batch-table__toolbar button').each do |button|
         expect(button.at_css('svg path')).to be_present
       end
@@ -474,10 +559,10 @@ RSpec.describe 'Personal emoji packs' do
       post apply_settings_preferences_emoji_favorites_path, params: params.merge(shortcodes: ':shared: 🍮👍🏽')
       expect(response).to have_http_status(422)
       expect(first_pack.favorites.reload).to be_empty
-      tray = Wxw::EmojiPack.create!(user: user, name: 'Palette', reaction_tray: true)
+      tray = Wxw::EmojiPack.create!(user: user, name: 'Palette', role: :reaction)
       post apply_settings_preferences_emoji_favorites_path, params: params.merge(target_pack_id: tray.id, shortcodes: '🍮 :shared:')
       post apply_settings_preferences_emoji_favorites_path, params: params.merge(target_pack_id: second_pack.id, shortcodes: '🍮')
-      expect(tray.reload.ordered_tray_keys).to eq(['🍮', emoji.id])
+      expect(tray.reload.collection_members).to eq(['🍮', emoji])
       expect(response).to have_http_status(422)
       expect(second_pack.favorites.reload).to be_empty
     end
@@ -539,6 +624,81 @@ RSpec.describe 'Personal emoji packs' do
       expect(response).to redirect_to(search_settings_preferences_emoji_packs_path(pack_id: destination.id))
       expect(Wxw::EmojiFavorite.exists?(membership.id)).to be false
       expect(private_membership.reload.attributes).to eq(private_attributes)
+    end
+
+    it 'shows native names, artwork and exact copy values in the pinned tray and sorts both collection types' do
+      tray = Wxw::EmojiPack.create!(user: user, name: 'Z tray', role: :reaction)
+      tray.add_tray_members!(['👍🏽', emoji.id])
+      first_pack.favorites.create!(custom_emoji: uncollected)
+      first_pack.favorites.create!(custom_emoji: emoji)
+      patch settings_preferences_emoji_favorite_path(tray), params: { wxw_emoji_pack: { featured_shortcode: '😮' } }
+      post refresh_icons_settings_preferences_emoji_favorites_path
+      get settings_preferences_emoji_favorites_path
+      first = Nokogiri::HTML(response.body).at_css('.batch-table__row__content')
+      expect(first.text).to include('Z tray')
+      expect(first.at_css('img')['src']).to end_with('/emoji/1f62e.svg')
+      get settings_preferences_emoji_packs_path
+      expect(response.body).not_to include('Z tray')
+
+      get search_settings_preferences_emoji_packs_path(pack_id: tray.id)
+      row = Nokogiri::HTML(response.body).at_css('[data-wxw-sortable-item="👍🏽"]')
+      expect(row.at_css('img')['src']).to end_with('/emoji/1f44d-1f3fd.svg')
+      expect(row.at_css('samp').text).to eq('thumbs up: medium skin tone')
+      expect(row.at_css('.input-copy__wrapper[hidden] input')['value']).to eq('👍🏽')
+      get search_settings_preferences_emoji_packs_path(pack_id: tray.id, shortcode: 'medium skin')
+      expect(Nokogiri::HTML(response.body).css('samp').map(&:text)).to eq(['thumbs up: medium skin tone'])
+
+      [first_pack, tray].each do |pack|
+        other = pack.reaction? ? '👍🏽' : uncollected
+        order = [emoji.id.to_s, other.is_a?(String) ? other : other.id.to_s]
+        post reorder_settings_preferences_emoji_favorite_path(pack), params: { member_order: order.to_json }
+        expect(response).to redirect_to(search_settings_preferences_emoji_packs_path(pack_id: pack.id))
+        follow_redirect!
+        expect(Nokogiri::HTML(response.body).css('[data-wxw-sortable-item]').map { |el| el['data-wxw-sortable-item'] }).to eq(order)
+        post reorder_settings_preferences_emoji_favorite_path(pack), params: { member_order: [order.last, order.last].to_json }
+        expect(response).to have_http_status(:bad_request)
+        expect(pack.reload.collection_members).to eq([emoji, other])
+      end
+    end
+
+    it 'sorts across pages and keeps the present membership when a submitted list is stale' do
+      allow(CustomEmoji).to receive(:default_per_page).and_return(2)
+      items = Fabricate.times(3, :custom_emoji, category: category)
+      items.each { |item| first_pack.favorites.create!(custom_emoji: item) }
+      get search_settings_preferences_emoji_packs_path(pack_id: first_pack.id)
+      page = Nokogiri::HTML(response.body)
+      expect(page.css('.wxw-emoji-picker__label').size).to eq(2)
+      expect(page.css('[data-wxw-sortable-handle]')).to be_empty
+      expect(page.css('[data-wxw-move]')).to be_empty
+      get page.at_css('a[href*="sort=1"]')['href']
+      sorting = Nokogiri::HTML(response.body)
+      expect(sorting.css('[data-wxw-sortable-handle]').size).to eq(3)
+      expect(sorting.css('button[type="button"][disabled][data-wxw-move]').map { |button| button['data-wxw-move'] }).to eq(%w(top bottom))
+      post reorder_settings_preferences_emoji_favorite_path(first_pack), params: { member_order: items.reverse.map { |item| item.id.to_s }.to_json }
+      expect(first_pack.collection_members).to eq(items.reverse)
+      first_pack.favorites.create!(custom_emoji: emoji)
+      post reorder_settings_preferences_emoji_favorite_path(first_pack), params: { member_order: items.map { |item| item.id.to_s }.to_json }
+      expect(response).to have_http_status(:bad_request)
+      expect(first_pack.collection_members).to eq(items.reverse + [emoji])
+      tray_items = Wxw::EmojiMembers::NATIVE.values.first(35)
+      tray = Wxw::EmojiPack.create!(user: user, name: 'Tray', role: :reaction)
+      tray.add_tray_members!(tray_items)
+      get search_settings_preferences_emoji_packs_path(pack_id: tray.id, sort: 1)
+      expect(Nokogiri::HTML(response.body).css('[data-wxw-sortable-handle]').size).to eq(tray_items.size)
+      expect(Nokogiri::HTML(response.body).css('[data-wxw-move]').size).to eq(2)
+    end
+
+    it 'switches a collection icon between a custom image and one Twemoji' do
+      first_pack.update!(featured_shortcode: '👩‍💻')
+      expect(first_pack.reload.featured_shortcode).to eq('👩‍💻')
+      expect(first_pack.update(featured_shortcode: '👍🍮')).to be false
+      expect(first_pack.reload.featured_unicode).to eq('👩‍💻')
+      first_pack.update!(featured_shortcode: ":#{emoji.shortcode}:")
+      expect(first_pack.reload).to have_attributes(featured_unicode: nil, featured_emoji: emoji)
+      first_pack.update!(featured_shortcode: '😮')
+      expect(first_pack.reload).to have_attributes(featured_emoji: nil, featured_unicode: '😮')
+      first_pack.update!(featured_shortcode: '')
+      expect(first_pack.reload).to have_attributes(featured_emoji: nil, featured_unicode: nil)
     end
 
     it 'rejects obsolete favorite sorting submissions without changing the saved pack order' do
