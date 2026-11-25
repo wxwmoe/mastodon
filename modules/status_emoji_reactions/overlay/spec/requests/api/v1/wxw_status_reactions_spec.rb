@@ -197,7 +197,8 @@ RSpec.describe 'Status emoji reactions' do
 
   it 'returns reactions in arrival order across native favourites and local and federated switches' do
     remote = Fabricate(:remote_account)
-    receive = ->(id, emoji) { Wxw::StatusReactionService.new.receive(remote, status, "#{remote.uri}/likes/#{id}", emoji, []) }
+    target = ActivityPub::TagManager.instance.uri_for(status)
+    receive = ->(id, emoji) { Wxw::StatusReactionService.new.receive(remote, status, "#{remote.uri}/likes/#{id}", emoji, [], target_uri: target) }
     start = Time.current
     travel_to(start) { put named('🎉'), headers: headers }
     travel_to(start + 1.second) { FavouriteService.new.call(Fabricate(:account), status) }

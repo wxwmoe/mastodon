@@ -49,15 +49,20 @@ class Wxw::StatusReactionService < BaseService
     end
   end
 
-  def receive(account, status, uri, value, tags)
-    status = status.proper
-    return unless StatusPolicy.new(account, status).favourite? && federatable?(status)
-    return if status.try(:wxw_remote_visibility).present? && !StatusPolicy.new(account, status, federation: true).favourite?
-    return if Wxw::StatusReaction.exists?(account: account, activity_uri: uri)
+  def receive(account, status, uri, value, tags, target_uri:)
+    status = status&.proper
+    if status.nil? || !can_receive?(account, status)
+      remember(account, target_uri, uri, value, tags) if status.nil? || (!status.local? && !status.distributable?)
+      return
+    end
 
+    row = Wxw::StatusReaction.find_by(account: account, activity_uri: uri)
+    return if row && row.pending_status_uri != target_uri
     name, emoji = resolve_remote(account, value, tags)
     account.with_lock('FOR NO KEY UPDATE') do
-      return if Wxw::StatusReaction.exists?(account: account, activity_uri: uri)
+      row = Wxw::StatusReaction.find_or_initialize_by(account: account, activity_uri: uri)
+      return if row.persisted? && row.pending_status_uri != target_uri
+      supersede_pending(account, target_uri) if row.new_record?
       favourite = Favourite.find_by(account: account, status: status)
       previous = favourite&.wxw_status_reaction
       previous_key = previous&.key
@@ -68,8 +73,8 @@ class Wxw::StatusReactionService < BaseService
       else
         favourite = create_favourite(account, status)
       end
-      Wxw::StatusReaction.create!(account: account, favourite: favourite, activity_uri: uri, name: name, custom_emoji: emoji,
-                                  previous_key: previous_key, previous_emoji_id: previous_emoji_id)
+      row.update!(favourite: favourite, name: name, custom_emoji: emoji, previous_key: previous_key, previous_emoji_id: previous_emoji_id,
+                  pending_status_uri: nil, retry_at: nil, payload: nil)
     end
   end
 
@@ -82,6 +87,8 @@ class Wxw::StatusReactionService < BaseService
         legacy = Favourite.find_by(account: account, status: status.proper) if status
         legacy.destroy! if legacy && legacy.wxw_status_reaction.nil?
         row.update!(expires_at: 7.days.from_now)
+      elsif row.pending_status_uri
+        row.update!(pending_status_uri: nil, retry_at: nil, payload: nil, expires_at: 7.days.from_now)
       elsif row.favourite && (!status || row.favourite.status_id == status.proper.id)
         row.favourite.destroy!
       end
@@ -89,6 +96,38 @@ class Wxw::StatusReactionService < BaseService
   end
 
   private
+
+  def can_receive?(account, status)
+    federatable?(status) && StatusPolicy.new(account, status).favourite? &&
+      (status.try(:wxw_remote_visibility).blank? || StatusPolicy.new(account, status, federation: true).favourite?)
+  end
+
+  def remember(account, target_uri, uri, value, tags)
+    account.with_lock('FOR NO KEY UPDATE') do
+      return if Wxw::StatusReaction.exists?(account: account, activity_uri: uri)
+
+      supersede_pending(account, target_uri)
+      value = nil unless value.is_a?(String) && value.bytesize <= 128
+      payload = { 'value' => value }
+      tag = remote_emoji_tag(tags, value.sub(/@\.:\z/, ':')) if value&.start_with?(':')
+      payload['tag'] = tag if tag
+      Wxw::StatusReaction.create!(account: account, activity_uri: uri, pending_status_uri: target_uri, payload: payload, retry_at: Time.current)
+      ActiveRecord.after_all_transactions_commit { Wxw::ReactionRecoveryWorker.perform_async(target_uri) }
+    end
+  end
+
+  def remote_emoji_tag(tags, name)
+    tag = Array.wrap(tags).find { |item| item.is_a?(Hash) && item['type'] == 'Emoji' && item['name'] == name }
+    return unless tag && tag['icon'].is_a?(Hash) && Wxw::ReactionOriginalService.valid_target?(tag['icon']['url'])
+
+    result = { 'type' => 'Emoji', 'name' => name, 'icon' => tag['icon'].slice('url') }
+    result['id'] = tag['id'] if Wxw::ReactionOriginalService.valid_target?(tag['id'])
+    result
+  end
+
+  def supersede_pending(account, target_uri)
+    Wxw::StatusReaction.where(account: account, pending_status_uri: target_uri).update_all(pending_status_uri: nil, retry_at: nil, payload: nil, expires_at: 7.days.from_now)
+  end
 
   def create_favourite(account, status)
     favourite = Favourite.create!(account: account, status: status)
@@ -126,11 +165,10 @@ class Wxw::StatusReactionService < BaseService
     name = ":#{code}@#{account.domain}:"
     return [nil, nil] if DomainBlock.reject_media?(account.domain)
     emoji = CustomEmoji.find_by(shortcode: code, domain: account.domain)
-    tag = Array.wrap(tags).grep(Hash).find { |item| item['type'] == 'Emoji' && item['name'] == ":#{code}:" }
-    tagged = tag && tag['icon'].is_a?(Hash) && tag.dig('icon', 'url').is_a?(String) && tag.dig('icon', 'url').present?
-    return [nil, nil] unless emoji || tagged
+    tag = remote_emoji_tag(tags, ":#{code}:")
+    return [nil, nil] unless emoji || tag
 
-    if tagged
+    if tag
       parser = ActivityPub::Parser::CustomEmojiParser.new(tag)
       emoji ||= CustomEmoji.new(shortcode: code, domain: account.domain, uri: parser.uri)
       if emoji.new_record? || emoji.image_remote_url != parser.image_remote_url

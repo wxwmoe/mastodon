@@ -240,6 +240,29 @@
    draw(:settings)
  
    namespace :disputes do
+--- a/app/models/status.rb
++++ b/app/models/status.rb
+@@ -161,6 +161,7 @@
+   after_destroy_commit :decrement_counter_caches
+ 
+   after_create_commit :store_uri, if: :local?
++  after_create_commit -> { Wxw::ReactionRecoveryWorker.wake(uri) }, unless: :local?
+   after_create_commit :update_statistics, if: :local?
+ 
+   before_validation :prepare_contents, if: :local?
+--- a/config/sidekiq.yml
++++ b/config/sidekiq.yml
+@@ -12,6 +12,10 @@
+ :scheduler:
+   :listened_queues_only: true
+   :schedule:
++    wxw_reaction_recovery_scheduler:
++      every: '5m'
++      class: Wxw::ReactionRecoveryScheduler
++      queue: scheduler
+     scheduled_statuses_scheduler:
+       every: '5m'
+       class: Scheduler::ScheduledStatusesScheduler
 --- a/app/presenters/status_relationships_presenter.rb
 +++ b/app/presenters/status_relationships_presenter.rb
 @@ -40,6 +40,13 @@

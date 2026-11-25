@@ -10,8 +10,12 @@ create_table "wxw_status_reactions", force: :cascade do |t|
   t.string :name
   t.jsonb :payload
   t.text :activity_uri, null: false
+  t.text :pending_status_uri
+  t.datetime :retry_at
   t.jsonb :inboxes, null: false, default: []
   t.index [:account_id, :activity_uri], unique: true
+  t.index :pending_status_uri, where: 'pending_status_uri IS NOT NULL', name: 'index_wxw_reactions_on_pending_uri'
+  t.index :retry_at, where: 'retry_at IS NOT NULL', name: 'index_wxw_reactions_on_retry_at'
 end
 add_foreign_key :wxw_status_reactions, :accounts, on_delete: :cascade
 add_foreign_key :wxw_status_reactions, :favourites, on_delete: :nullify
