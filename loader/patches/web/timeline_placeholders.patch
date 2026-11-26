@@ -1,0 +1,83 @@
+--- a/app/javascript/mastodon/components/scrollable_list/intersection_observer_article.jsx
++++ b/app/javascript/mastodon/components/scrollable_list/intersection_observer_article.jsx
+@@ -62,7 +62,10 @@
+   handleIntersection = (entry) => {
+     this.entry = entry;
+ 
+-    scheduleIdleTask(this.calculateHeight);
++    // Measure real content before React can replace it with the offscreen placeholder.
++    if (this.state.isIntersecting || (!this.state.isHidden && !this.props.cachedHeight)) {
++      this.calculateHeight(entry);
++    }
+     this.setState(this.updateStateAfterIntersection);
+   };
+ 
+@@ -76,14 +79,14 @@
+     };
+   };
+ 
+-  calculateHeight = () => {
++  calculateHeight = (entry) => {
+     const { onHeightChange, saveHeightKey, id } = this.props;
+-    // save the height of the fully-rendered element (this is expensive
+-    // on Chrome, where we need to fall back to getBoundingClientRect)
+-    this.height = getRectFromEntry(this.entry).height;
+-
+-    if (onHeightChange && saveHeightKey) {
+-      onHeightChange(saveHeightKey, id, this.height);
++    const height = getRectFromEntry(entry).height;
++    this.height = height;
++    if (onHeightChange && saveHeightKey && this.props.cachedHeight !== height) {
++      scheduleIdleTask(() => {
++        if (this.componentMounted && this.height === height) onHeightChange(saveHeightKey, id, height);
++      });
+     }
+   };
+ 
+@@ -113,7 +116,7 @@
+           ref={this.handleRef}
+           aria-posinset={index + 1}
+           aria-setsize={listLength}
+-          style={{ height: `${this.height || cachedHeight}px`, opacity: 0, overflow: 'hidden' }}
++          style={{ height: this.height ?? cachedHeight, transition: 'none', opacity: 0, overflow: 'hidden' }}
+           data-id={id}
+         >
+           {children && cloneElement(children, { hidden: true })}
+--- a/app/javascript/mastodon/components/status.jsx
++++ b/app/javascript/mastodon/components/status.jsx
+@@ -15,6 +15,7 @@
+ import { Icon }  from 'mastodon/components/icon';
+ import { PictureInPicturePlaceholder } from 'mastodon/components/picture_in_picture_placeholder';
+ import { withOptionalRouter, WithOptionalRouterPropTypes } from 'mastodon/utils/react_router';
++import { unescapeHTML } from '@/mastodon/utils/html';
+ 
+ import Card from '../features/status/components/card';
+ // We use the component (and not the container) since we do not want
+@@ -467,7 +468,7 @@
+           <div ref={this.handleRef} className={classNames('status__wrapper', { focusable: !this.props.muted })} tabIndex={unfocusable ? null : 0}>
+             <span>{status.getIn(['account', 'display_name']) || status.getIn(['account', 'username'])}</span>
+             {status.get('spoiler_text').length > 0 && (<span>{status.get('spoiler_text')}</span>)}
+-            {expanded && <span>{status.get('content')}</span>}
++            {expanded && <span>{unescapeHTML(status.get('content'))}</span>}
+           </div>
+         </Hotkeys>
+       );
+--- a/app/javascript/mastodon/components/status/status.tsx
++++ b/app/javascript/mastodon/components/status/status.tsx
+@@ -9,6 +9,7 @@
+ import { selectStatusFilters } from '@/mastodon/selectors/filters';
+ import { selectExpandedStatus } from '@/mastodon/selectors/statuses';
+ import { createAppSelector, useAppSelector } from '@/mastodon/store';
++import { unescapeHTML } from '@/mastodon/utils/html';
+ 
+ import { ContentWarning } from '../content_warning';
+ import { FilterWarning } from '../filter_warning';
+@@ -138,7 +139,7 @@
+         >
+           <span>{status.account.display_name || status.account.username}</span>
+           {status.spoiler_text && <span>{status.spoiler_text}</span>}
+-          {expanded && <span>{status.content}</span>}
++          {expanded && <span>{unescapeHTML(status.content)}</span>}
+         </div>
+       </StatusHotkeys>
+     );
