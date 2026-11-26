@@ -19,6 +19,7 @@ Mastodon patches used on wxw.moe.
 | [media_limits](modules/media_limits/module.conf) | 提升限制至 16 个附件、图片 99 MiB；外站接收的头像/封面 16 MiB、表情 2 MiB | — |
 | [media_cache_storage](modules/media_cache_storage/module.conf) | 联邦缓存使用独立的 S3 存储 | 数据库前置迁移；[模块说明](modules/media_cache_storage/README.md) |
 | [install_themes](modules/install_themes/module.conf) | 安装 Bird UI、Tangerine Neue 和桜主题 | [Mastodon Bird UI][4]、[Tangerine Neue][5] |
+| [misskey_cat_ears](modules/misskey_cat_ears/module.conf) | Misskey 猫耳头像框 | 数据库前置迁移 · [模块说明](modules/misskey_cat_ears/README.md) |
 | [custom_emoji_preview](modules/custom_emoji_preview/module.conf) | 表情焦点、触摸放大，标签选择器加大 | — |
 | [custom_emoji_packs](modules/custom_emoji_packs/module.conf) | 表情包选单、表情收藏 | 数据库前置、后置迁移；[模块说明](modules/custom_emoji_packs/README.md) |
 | [status_emoji_reactions](modules/status_emoji_reactions/module.conf) | Misskey 表情回应、专用托盘 | `custom_emoji_packs`；[模块说明](modules/status_emoji_reactions/README.md) |

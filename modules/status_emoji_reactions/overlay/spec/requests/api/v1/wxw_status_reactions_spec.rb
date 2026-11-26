@@ -302,6 +302,7 @@ RSpec.describe 'Status emoji reactions' do
       Fabricate(:account, avatar: attachment_fixture('avatar.gif')),
       Fabricate(:remote_account, domain: 'peer.example', avatar: attachment_fixture('avatar.gif')),
     ]
+    people.last.update!(is_cat: true) if people.last.respond_to?(:is_cat=)
     people.each do |account|
       favourite = Favourite.create!(account: account, status: status)
       Wxw::StatusReaction.create!(account: account, favourite: favourite, name: key, activity_uri: SecureRandom.uuid)
@@ -310,6 +311,7 @@ RSpec.describe 'Status emoji reactions' do
     page = response.parsed_body
     get "#{named(key[1...-1])}/accounts", params: { limit: 1, max_id: page.fetch('next_max_id') }
     fields = %w(id acct display_name avatar avatar_static)
+    fields << 'is_cat' if people.last.respond_to?(:is_cat=)
     actor = page.fetch('accounts').sole
     expect(actor.keys).to match_array(fields)
     actors = page.fetch('accounts') + response.parsed_body.fetch('accounts')
@@ -320,6 +322,7 @@ RSpec.describe 'Status emoji reactions' do
       expect(row.fetch('avatar_static')).to end_with(account.avatar_static_url)
       expect(row.fetch('avatar')).not_to eq(row.fetch('avatar_static'))
     end
+    expect(actor['is_cat']).to be(true) if people.last.respond_to?(:is_cat=)
     expect(page).not_to have_key('count')
     expect(response.parsed_body).not_to have_key('count')
     expect(response.parsed_body.fetch('next_max_id')).to be_nil

@@ -1,0 +1,105 @@
+.wxw-cat-ears-setting {
+  margin-block-end: var(--space-md);
+}
+
+:is(.account__avatar, .card__bar .avatar):has(> .wxw-cat-ears) {
+  --avatar-border-radius: 50%;
+  isolation: isolate;
+  overflow: visible;
+
+  &,
+  > img {
+    // Themes can draw the portrait ring on either element.
+    border: 0 !important;
+    border-radius: 50%;
+    box-shadow: none !important;
+  }
+}
+
+.card__bar .avatar:has(> .wxw-cat-ears) {
+  position: relative;
+}
+
+:is(._comp_account_header__avatarWrapper, .status__display-name, .detailed-status__display-name, .account__display-name):has(.wxw-cat-ears) {
+  min-inline-size: 0;
+  overflow: visible;
+}
+
+.wxw-cat-ears {
+  position: absolute;
+  // The swing needs room above and beside the portrait, with its centre at 50% 60%.
+  inset: -25% -12.5% 0;
+  z-index: -1;
+  pointer-events: none;
+  mask-image: radial-gradient(circle closest-side at 50% 60%, transparent 99%, black 100%);
+
+  > span {
+    position: absolute;
+    top: 20%;
+    left: 10%;
+    width: 40%;
+    aspect-ratio: 1;
+    border-radius: 25% 75% 75%;
+    background-color: var(--wxw-cat-rim, #f6948e);
+    transform: rotate(37.5deg) skew(30deg);
+
+    @media (forced-colors: active) {
+      --wxw-cat-rim: CanvasText;
+      --wxw-cat-inner: Canvas;
+      forced-color-adjust: none;
+    }
+
+    &::after {
+      content: '';
+      position: absolute;
+      // A 10% inset on a half-width ear gives a rim of 5% of the avatar diameter.
+      inset: 10%;
+      border-radius: inherit;
+      background-color: var(--wxw-cat-inner, light-dark(#ffe2da, #653d42));
+    }
+
+    + span {
+      left: 50%;
+      scale: -1 1;
+    }
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .no-reduce-motion :is(.account__avatar, .card__bar .avatar):hover > .wxw-cat-ears > span {
+    animation: wxw-cat-ear-left 1s infinite;
+
+    + span {
+      animation-name: wxw-cat-ear-right;
+    }
+  }
+}
+
+@each $side, $first-stop, $second-stop in (left 25% 50%, right 30% 55%) {
+  @keyframes wxw-cat-ear-#{$side} {
+    from,
+    to {
+      transform: rotate(50deg) skew(30deg);
+    }
+    #{$first-stop} {
+      transform: rotate(20deg) skew(30deg);
+    }
+    #{$second-stop} {
+      transform: rotate(30deg) skew(30deg);
+    }
+    75% {
+      transform: rotate(15deg) skew(30deg);
+    }
+  }
+}
+
+.account__avatar-composite > div:has(.wxw-cat-ears) {
+  container-type: size;
+  display: grid;
+  place-items: center;
+
+  > .account__avatar {
+    width: min(100cqw, 100cqh) !important;
+    height: min(100cqw, 100cqh) !important;
+  }
+}

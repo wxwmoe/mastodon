@@ -16,6 +16,18 @@
   flex-direction: column-reverse;
 }
 
+// Tangerine exposes a different accent pair in each of its five palettes.
+.wxw-cat-ears {
+  --wxw-cat-rim: var(--color-accent);
+  --wxw-cat-inner: var(--color-accent-bg);
+}
+
+// Tangerine also paints a decorative outline on post, composer and notification avatars.
+.account__avatar:has(> .wxw-cat-ears):not(:focus-visible),
+.status__avatar:has(> .account__avatar > .wxw-cat-ears, .account__avatar-overlay-base .wxw-cat-ears):not(:focus-visible) {
+  outline: 0 !important;
+}
+
 .announcements {
   width: 100%;
 }

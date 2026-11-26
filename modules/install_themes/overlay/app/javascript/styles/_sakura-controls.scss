@@ -1,5 +1,10 @@
 /* Shared controls for both Sakura themes. */
 
+.wxw-cat-ears {
+  --wxw-cat-rim: light-dark(#db8faa, #58b2dc);
+  --wxw-cat-inner: light-dark(#ffe3eb, #11385a);
+}
+
 @mixin action-icon-color($light, $dark, $light-high, $dark-high) {
   --sakura-icon-color: light-dark(#{$light}, #{$dark});
 

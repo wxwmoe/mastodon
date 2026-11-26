@@ -2,6 +2,12 @@
 @use 'mastodon-bird-ui';
 @use 'mastodon-bird-ui/variables/light-mixin' as light;
 
+.wxw-cat-ears {
+  // Bird UI also defines the accent tokens used by Tangerine.
+  --wxw-cat-rim: initial;
+  --wxw-cat-inner: initial;
+}
+
 [data-color-scheme="light"] {
   @include light.tokens;
 }

@@ -21,7 +21,8 @@ status_poll_limit                                 # 修改投票上限
 media_limits                                      # 修改媒体上限
 media_cache_storage                               # 外站独立缓存
 install_themes                                    # 安装站点主题
-custom_emoji_preview                              # 安装表情预览
+misskey_cat_ears                                  # 增加猫耳标记
+custom_emoji_preview                              # 增加表情预览
 custom_emoji_packs                                # 安装表情选单
 status_settings                                   # 安装嘟文扩展
 status_highlight                                  # 支持代码高亮

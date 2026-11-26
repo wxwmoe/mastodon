@@ -1,0 +1,144 @@
+--- a/app/javascript/mastodon/api_types/accounts.ts
++++ b/app/javascript/mastodon/api_types/accounts.ts
+@@ -39,6 +39,7 @@
+   avatar_static: string;
+   avatar_description: string;
+   bot: boolean;
++  is_cat?: boolean;
+   created_at: string;
+   discoverable?: boolean;
+   indexable: boolean;
+--- a/app/javascript/mastodon/api_types/profile.ts
++++ b/app/javascript/mastodon/api_types/profile.ts
+@@ -14,6 +14,7 @@
+   header_description: string;
+   locked: boolean;
+   bot: boolean;
++  is_cat?: boolean;
+   hide_collections: boolean;
+   discoverable: boolean;
+   indexable: boolean;
+@@ -33,6 +34,7 @@
+     | 'note'
+     | 'locked'
+     | 'bot'
++    | 'is_cat'
+     | 'hide_collections'
+     | 'discoverable'
+     | 'indexable'
+--- a/app/javascript/mastodon/models/account.ts
++++ b/app/javascript/mastodon/models/account.ts
+@@ -72,6 +72,7 @@
+   avatar_static: '',
+   avatar_description: '',
+   bot: false,
++  is_cat: false,
+   created_at: '',
+   discoverable: false,
+   indexable: false,
+--- a/app/javascript/mastodon/reducers/slices/profile_edit.ts
++++ b/app/javascript/mastodon/reducers/slices/profile_edit.ts
+@@ -170,6 +170,7 @@
+   headerDescription: result.header_description,
+   locked: result.locked,
+   bot: result.bot,
++  isCat: result.is_cat ?? false,
+   hideCollections: result.hide_collections,
+   discoverable: result.discoverable,
+   indexable: result.indexable,
+--- a/app/javascript/mastodon/components/avatar.tsx
++++ b/app/javascript/mastodon/components/avatar.tsx
+@@ -3,16 +3,18 @@
+ import classNames from 'classnames';
+ import { Link } from 'react-router-dom';
+ 
++import type { BaseApiAccountJSON } from 'mastodon/api_types/accounts';
+ import { useHovering } from 'mastodon/hooks/useHovering';
+ import { autoPlayGif } from 'mastodon/initial_state';
+-import type { Account, AccountShapeFull } from 'mastodon/models/account';
+ 
+ import { useAccount } from '../hooks/useAccount';
+ 
++import { CatEars } from './wxw_cat_ears';
++
+ interface Props {
+   account?: Pick<
+-    Account | AccountShapeFull,
+-    'id' | 'acct' | 'avatar' | 'avatar_static'
++    BaseApiAccountJSON,
++    'id' | 'acct' | 'avatar' | 'avatar_static' | 'is_cat'
+   >;
+   alt?: string;
+   size?: number;
+@@ -71,6 +73,8 @@
+         <img src={src} alt={alt} onLoad={handleLoad} onError={handleError} />
+       )}
+ 
++      {account?.is_cat && <CatEars />}
++
+       {counter && (
+         <span
+           className='account__avatar__counter'
+--- a/app/javascript/mastodon/components/avatar_overlay.tsx
++++ b/app/javascript/mastodon/components/avatar_overlay.tsx
+@@ -1,10 +1,12 @@
++import type { BaseApiAccountJSON } from 'mastodon/api_types/accounts';
+ import { useHovering } from 'mastodon/hooks/useHovering';
+ import { autoPlayGif } from 'mastodon/initial_state';
+-import type { Account, AccountShapeFull } from 'mastodon/models/account';
++
++import { CatEars } from './wxw_cat_ears';
+ 
+ type AvatarAccount = Pick<
+-  Account | AccountShapeFull,
+-  'acct' | 'avatar' | 'avatar_static'
++  BaseApiAccountJSON,
++  'acct' | 'avatar' | 'avatar_static' | 'is_cat'
+ >;
+ 
+ interface Props {
+@@ -54,6 +56,7 @@
+               onError={handleImgLoadError}
+             />
+           )}
++          {account?.is_cat && <CatEars />}
+         </div>
+       </div>
+       <div className='account__avatar-overlay-overlay'>
+@@ -68,6 +71,7 @@
+               onError={handleImgLoadError}
+             />
+           )}
++          {friend?.is_cat && <CatEars />}
+         </div>
+       </div>
+     </div>
+--- a/app/javascript/mastodon/features/account_edit/index.tsx
++++ b/app/javascript/mastodon/features/account_edit/index.tsx
+@@ -350,6 +350,26 @@
+ 
+         <AccountEditSection title={messages.advancedSettingsTitle}>
+           <ToggleField
++            checked={profile.isCat}
++            wrapperClassName='wxw-cat-ears-setting'
++            onChange={(event) => {
++              void dispatch(patchProfile({ is_cat: event.target.checked }));
++            }}
++            disabled={isPending}
++            label={
++              <FormattedMessage
++                id='wxw_cat_ears.label'
++                defaultMessage='Mark this account as a cat'
++              />
++            }
++            hint={
++              <FormattedMessage
++                id='wxw_cat_ears.hint'
++                defaultMessage='Enable this option to mark this account as a cat.'
++              />
++            }
++          />
++          <ToggleField
+             checked={profile.bot}
+             onChange={handleBotToggle}
+             disabled={isPending}
