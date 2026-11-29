@@ -205,7 +205,7 @@ export function StatusReactionPicker({ id, children }) {
   const dispatch = useDispatch();
   const own = useSelector(state => state.getIn(['statuses', id, 'wxw_own_reaction']));
   const removeHeart = useSelector(state => own === '❤️' && (state.getIn(['statuses', id, 'wxw_legacy_favourite']) || !hasReactionRow(selectReactionRows(state, id))));
-  if (!me) return children;
+  if (!me || initialState?.meta.wxw_favourite_button === 'direct') return children;
   if (removeHeart) {
     return cloneElement(children, {
       onClick: () => dispatch(updateReaction(id, { name: own }, true)).catch(error => dispatch(showAlertForError(error))),

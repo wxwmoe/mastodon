@@ -1,6 +1,11 @@
 en:
   wxw_reactions:
     tray: "Emoji palette"
+    favourite_button:
+      label: "Favorite button behavior"
+      hint: "With “Favorite directly”, click once to favorite a post and again to undo it."
+      tray: "Open reaction palette"
+      direct: "Favorite directly"
     order:
       label: "Reaction bar order"
       hint: "Auto shows the most-used reactions first. Ties follow arrival order."
@@ -15,6 +20,11 @@ en:
 ja:
   wxw_reactions:
     tray: "絵文字パレット"
+    favourite_button:
+      label: "お気に入りボタンの動作"
+      hint: "「直接お気に入りにする」を選ぶと、クリックでお気に入りに登録し、もう一度クリックすると解除します。"
+      tray: "リアクションパレットを開く"
+      direct: "直接お気に入りにする"
     order:
       label: "リアクションの並び順"
       hint: "自動ではリアクション数の多い順に表示し、同数の場合は到着順に並べます。"
@@ -29,6 +39,11 @@ ja:
 zh-CN:
   wxw_reactions:
     tray: "表情符号托盘"
+    favourite_button:
+      label: "喜欢按钮行为"
+      hint: "选择「直接喜欢」后，点一下表示喜欢，再点一下取消。"
+      tray: "打开回应托盘"
+      direct: "直接喜欢"
     order:
       label: "表情回应栏排序"
       hint: "自动优先展示计数靠前的回应，同计数下按到达排序。"
@@ -43,6 +58,11 @@ zh-CN:
 zh-HK:
   wxw_reactions:
     tray: "表情符號托盤"
+    favourite_button:
+      label: "最愛按鈕行為"
+      hint: "選擇「直接加入最愛」後，按一下加入最愛，再按一下取消。"
+      tray: "開啟回應托盤"
+      direct: "直接加入最愛"
     order:
       label: "表情回應欄排序"
       hint: "自動優先顯示計數較高的回應，計數相同時按到達順序排列。"
@@ -57,6 +77,11 @@ zh-HK:
 zh-TW:
   wxw_reactions:
     tray: "表情符號托盤"
+    favourite_button:
+      label: "最愛按鈕行為"
+      hint: "選擇「直接加入最愛」後，點一下加入最愛，再點一下取消。"
+      tray: "開啟回應托盤"
+      direct: "直接加入最愛"
     order:
       label: "表情回應欄排序"
       hint: "自動優先顯示計數較高的回應，計數相同時按到達順序排列。"

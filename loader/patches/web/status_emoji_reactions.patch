@@ -686,9 +686,10 @@
                }
 --- a/app/javascript/mastodon/initial_state.ts
 +++ b/app/javascript/mastodon/initial_state.ts
-@@ -49,4 +49,5 @@
+@@ -49,4 +49,6 @@
    terms_of_service_enabled: boolean;
    emoji_style?: string;
++  wxw_favourite_button?: 'tray' | 'direct';
 +  wxw_reaction_order?: 'auto' | 'arrival' | 'count' | 'available';
    wrapstodon?: InitialStateWrapstodon | null;
  }

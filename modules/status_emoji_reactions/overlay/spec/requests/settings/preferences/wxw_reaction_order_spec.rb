@@ -2,27 +2,46 @@
 
 require 'rails_helper'
 
-RSpec.describe 'Reaction order preferences' do
+RSpec.describe 'Reaction preferences' do
   let(:user) { Fabricate(:user, locale: 'zh-CN') }
   let(:key) { 'web.wxw_reaction_order' }
   let(:selector) { "input[type=radio][name='user[settings_attributes][#{key}]']" }
+  let(:button_key) { 'web.wxw_favourite_button' }
+  let(:button_selector) { "input[type=radio][name='user[settings_attributes][#{button_key}]']" }
 
   before { sign_in user }
 
-  it 'places the shared group preference and reaction order after the emoji style' do
+  it 'places the favourite button between picker groups and reaction order and selects the tray by default' do
     get settings_preferences_appearance_path
     page = response.parsed_body
     fields = page.css('input[type=radio]').pluck('name').uniq
-    expect(fields[fields.index('user[settings_attributes][web.emoji_style]'), 3]).to eq(
-      %w(web.emoji_style web.wxw_emoji_group_expansion web.wxw_reaction_order).map { |name| "user[settings_attributes][#{name}]" }
+    expect(fields[fields.index('user[settings_attributes][web.emoji_style]'), 4]).to eq(
+      %w(web.emoji_style web.wxw_emoji_group_expansion web.wxw_favourite_button web.wxw_reaction_order).map { |name| "user[settings_attributes][#{name}]" }
     )
     expect(page.text).to include('表情选择器分组', '自动展开收藏表情，没有收藏夹时展开所有分组。',
+                                 '喜欢按钮行为', '选择「直接喜欢」后，点一下表示喜欢，再点一下取消。',
                                  '自动优先使用 Twemoji，没有对应图片时使用原生。', '表情回应栏排序',
                                  '自动优先展示计数靠前的回应，同计数下按到达排序。')
+    modes = page.css(button_selector)
+    expect(modes.pluck('value')).to eq %w(tray direct)
+    expect(modes.map { |mode| page.at_css("label[for='#{mode['id']}']").text }).to eq %w(打开回应托盘 直接喜欢)
+    expect(page.at_css("#{button_selector}[checked]")['value']).to eq 'tray'
+    expect(InitialStateSerializer.new(InitialStatePresenter.new(current_account: user.account)).meta[:wxw_favourite_button]).to eq 'tray'
     buttons = page.css(selector)
     expect(buttons.pluck('value')).to eq %w(auto arrival count available)
     expect(buttons.map { |button| page.at_css("label[for='#{button['id']}']").text }).to eq %w(自动 到达序 计数序 可用优先)
     expect(page.at_css("#{selector}[checked]")['value']).to eq 'auto'
+  end
+
+  it 'saves either favourite button mode and sends the saved choice to the web client' do
+    %w(direct tray).each do |value|
+      put settings_preferences_appearance_path, params: { user: { settings_attributes: { button_key => value } } }
+      expect(response).to redirect_to(settings_preferences_appearance_path)
+      follow_redirect!
+      expect(response.parsed_body.at_css("#{button_selector}[checked]")['value']).to eq value
+      presenter = InitialStatePresenter.new(current_account: user.reload.account)
+      expect(InitialStateSerializer.new(presenter).meta[:wxw_favourite_button]).to eq value
+    end
   end
 
   it 'preserves an existing available-first choice until the new preference is saved' do

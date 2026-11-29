@@ -426,9 +426,18 @@
      object.sample_accounts.pluck(:id).map(&:to_s)
 --- a/app/views/settings/preferences/appearance/show.html.haml
 +++ b/app/views/settings/preferences/appearance/show.html.haml
-@@ -69,4 +69,14 @@
+@@ -69,4 +69,23 @@
                     hint: t('wxw_emoji.preferences.group_expansion.hint'),
                     label_method: ->(mode) { t("wxw_emoji.preferences.group_expansion.#{mode}") },
++                   wrapper: :with_label,
++                   required: false
++      .input.horizontal-options
++        = ff.input :'web.wxw_favourite_button',
++                   as: :radio_buttons,
++                   collection: user_settings_collection('web.wxw_favourite_button'),
++                   label: t('wxw_reactions.favourite_button.label'),
++                   hint: t('wxw_reactions.favourite_button.hint'),
++                   label_method: ->(mode) { t("wxw_reactions.favourite_button.#{mode}") },
 +                   wrapper: :with_label,
 +                   required: false
 +      .input.horizontal-options
@@ -443,9 +452,10 @@
                     required: false
 --- a/app/serializers/initial_state_serializer.rb
 +++ b/app/serializers/initial_state_serializer.rb
-@@ -33,4 +33,5 @@
+@@ -33,4 +33,6 @@
        store[:show_trends]       = Setting.trends && object_account_user.setting_trends
        store[:emoji_style]       = object_account_user.settings['web.emoji_style']
++      store[:wxw_favourite_button] = object_account_user.settings['web.wxw_favourite_button']
 +      store[:wxw_reaction_order] = object_account_user.settings.wxw_reaction_order
        store[:wrapstodon]        = wrapstodon
      else

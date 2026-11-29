@@ -14,7 +14,12 @@ import { reduceReactionStatus, selectReactionRows } from '../wxw_reaction_state'
 import { fetchReactionAccounts, updateReaction } from '../wxw_reaction_store';
 import { StatusReactionPicker, StatusReactionRow } from '../wxw_reactions';
 
-vi.mock('@/mastodon/initial_state', async original => ({ ...await original(), me: '1' }));
+const getInitialState = vi.hoisted(() => vi.fn());
+vi.mock('@/mastodon/initial_state', async original => ({
+  ...await original(),
+  me: '1',
+  get initialState() { return getInitialState(); },
+}));
 vi.mock('@/mastodon/actions/settings', async original => ({ ...await original(), changeSetting: vi.fn(() => ({ type: 'SETTING_CHANGE' })) }));
 vi.mock('../wxw_reaction_store', () => ({
   fetchReactionAccounts: vi.fn(),
@@ -33,7 +38,7 @@ function Modal() {
   return props && <ConfirmationModal {...props} onClose={() => dispatch({ type: 'CLOSE' })} />;
 }
 
-function mount(own, names = ['cat', 'fox']) {
+function mount(own, names = ['cat', 'fox'], onFavourite) {
   const record = fromJS({ statuses: { '1': { wxw_own_reaction: own, wxw_reactions: names.map(name => ({ name, count: 1 })) } } });
   const initial = {
     statuses: record.get('statuses'),
@@ -51,14 +56,18 @@ function mount(own, names = ['cat', 'fox']) {
     middleware: defaults => defaults({ serializableCheck: false }),
   });
   render(<Provider store={store}><IntlProvider locale='zh-CN' messages={messages}>
-    <StatusReactionPicker id='1'><button title={messages['status.remove_favourite']}>♥</button></StatusReactionPicker>
+    <StatusReactionPicker id='1'><button title={messages['status.remove_favourite']} onClick={onFavourite}>♥</button></StatusReactionPicker>
     <StatusReactionRow id='1' acct='cat' />
     <Modal />
   </IntlProvider></Provider>);
   return store;
 }
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => {
+  cleanup();
+  getInitialState.mockReset();
+  vi.clearAllMocks();
+});
 
 it('passes both avatar variants from the accounts list to the Mastodon avatar', async () => {
   const account = { id: '2', acct: 'alice@peer.test', display_name: 'Alice', avatar: '/alice.gif', avatar_static: '/alice.png' };
@@ -103,6 +112,26 @@ it('uses the native unfavourite tooltip and removes a lone heart directly', asyn
   await act(async () => fireEvent.click(screen.getByTitle(messages['status.remove_favourite'])));
   expect(updateReaction).toHaveBeenCalledExactlyOnceWith('1', { name: '❤️' }, true);
   expect(screen.queryByRole('heading')).toBeNull();
+});
+
+it.each([null, '❤️', 'cat'])('uses the native favourite button in direct mode when my reaction is %s', own => {
+  getInitialState.mockReturnValue({ meta: { wxw_favourite_button: 'direct' } });
+  const onFavourite = vi.fn();
+  mount(own, ['❤️', 'cat'], onFavourite);
+  fireEvent.click(screen.getByText('♥'));
+  expect(onFavourite).toHaveBeenCalledOnce();
+  expect(screen.queryByText('pick cat')).toBeNull();
+  expect(screen.queryByRole('heading')).toBeNull();
+  expect(updateReaction).not.toHaveBeenCalled();
+});
+
+it('still confirms removal from a selected chip in direct mode', async () => {
+  getInitialState.mockReturnValue({ meta: { wxw_favourite_button: 'direct' } });
+  mount('cat');
+  fireEvent.click(screen.getByRole('button', { pressed: true }));
+  expect(screen.getByRole('heading', { name: '要取消回应吗？' })).toBeTruthy();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: '撤回' })));
+  expect(updateReaction).toHaveBeenCalledExactlyOnceWith('1', expect.objectContaining({ name: 'cat' }), true);
 });
 
 it('adds the first reaction directly', async () => {
