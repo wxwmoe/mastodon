@@ -1,5 +1,7 @@
+import { cloneElement, useState } from 'react';
 import { IntlProvider } from 'react-intl';
 import { Provider, useDispatch, useSelector } from 'react-redux';
+import { MemoryRouter } from 'react-router-dom';
 
 import { configureStore } from '@reduxjs/toolkit';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -11,7 +13,7 @@ import { ConfirmationModal } from '@/mastodon/features/ui/components/confirmatio
 import messages from '@/mastodon/locales/zh-CN.json';
 
 import { reduceReactionStatus, selectReactionRows } from '../wxw_reaction_state';
-import { fetchReactionAccounts, updateReaction } from '../wxw_reaction_store';
+import { fetchReactionAccounts, updateReaction, useStatusReactions } from '../wxw_reaction_store';
 import { StatusReactionPicker, StatusReactionRow } from '../wxw_reactions';
 
 const getInitialState = vi.hoisted(() => vi.fn());
@@ -19,18 +21,34 @@ vi.mock('@/mastodon/initial_state', async original => ({
   ...await original(),
   me: '1',
   get initialState() { return getInitialState(); },
+  get reactionBarVisibility() { return getInitialState()?.meta.wxw_reaction_bar ?? 'auto'; },
 }));
 vi.mock('@/mastodon/actions/settings', async original => ({ ...await original(), changeSetting: vi.fn(() => ({ type: 'SETTING_CHANGE' })) }));
 vi.mock('../wxw_reaction_store', () => ({
   fetchReactionAccounts: vi.fn(),
   updateReaction: vi.fn(() => async () => true),
-  useStatusReactions: id => [useSelector(state => selectReactionRows(state, id)), null],
+  useStatusReactions: vi.fn(id => [useSelector(state => selectReactionRows(state, id)), null]),
 }));
 vi.mock('../wxw_reaction_image', () => ({ ReactionImage: () => null, isCustomReaction: () => true }));
 vi.mock('@/mastodon/features/compose/containers/emoji_picker_dropdown_container', () => ({
-  default: ({ onPickEmoji }) => ['cat', 'fox'].map(name =>
-    <button key={name} onClick={() => onPickEmoji({ id: name, custom: true })}>{'pick ' + name}</button>),
+  default: function Picker({ onPickEmoji, trigger, triggerTitle }) {
+    const [open, setOpen] = useState(false);
+    const toggle = () => setOpen(!open);
+    const pick = name => {
+      setOpen(false);
+      onPickEmoji({ id: name, custom: true });
+    };
+    return <>
+      {trigger ? cloneElement(trigger, { onClick: toggle, title: triggerTitle }) : <button aria-label={triggerTitle} onClick={toggle}>+</button>}
+      {open && ['cat', 'fox'].map(name => <button key={name} onClick={() => pick(name)}>{'pick ' + name}</button>)}
+    </>;
+  },
 }));
+
+function pickFrom(button, name) {
+  fireEvent.click(button);
+  fireEvent.click(screen.getByText('pick ' + name));
+}
 
 function Modal() {
   const props = useSelector(state => state.modal);
@@ -55,11 +73,11 @@ function mount(own, names = ['cat', 'fox'], onFavourite) {
     },
     middleware: defaults => defaults({ serializableCheck: false }),
   });
-  render(<Provider store={store}><IntlProvider locale='zh-CN' messages={messages}>
+  render(<Provider store={store}><IntlProvider locale='zh-CN' messages={messages}><MemoryRouter>
     <StatusReactionPicker id='1'><button title={messages['status.remove_favourite']} onClick={onFavourite}>♥</button></StatusReactionPicker>
     <StatusReactionRow id='1' acct='cat' />
     <Modal />
-  </IntlProvider></Provider>);
+  </MemoryRouter></IntlProvider></Provider>);
   return store;
 }
 
@@ -81,23 +99,28 @@ it('passes both avatar variants from the accounts list to the Mastodon avatar', 
   expect(img.getAttribute('src')).toBe('/alice.gif');
 });
 
-it.each(['picker', 'row'])('confirms a change from the %s before writing or remembering the new reaction', async source => {
+it.each(['picker', 'row', 'plus'])('confirms a change from the %s before writing or remembering the new reaction', async source => {
+  if (source === 'picker') getInitialState.mockReturnValue({ meta: { wxw_favourite_button: 'tray' } });
   mount('cat');
-  const target = source === 'picker' ? screen.getByText('pick fox') : screen.getByRole('button', { name: /fox/, pressed: false });
-  fireEvent.click(target);
+  const choose = () => {
+    if (source === 'row') fireEvent.click(screen.getByRole('button', { name: /fox/, pressed: false }));
+    else pickFrom(screen.getByText(source === 'plus' ? '+' : '♥'), 'fox');
+  };
+  choose();
   expect(screen.getByRole('heading', { name: '要更改回应吗？' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '取消' }));
   expect(updateReaction).not.toHaveBeenCalled();
   expect(changeSetting).not.toHaveBeenCalled();
-  fireEvent.click(target);
+  choose();
   await act(async () => fireEvent.click(screen.getByRole('button', { name: '更改' })));
   expect(updateReaction).toHaveBeenCalledExactlyOnceWith('1', expect.objectContaining({ name: 'fox' }), false);
   expect(changeSetting).toHaveBeenCalledOnce();
 });
 
 it('ignores the current picker choice and confirms removal from its chip', async () => {
+  getInitialState.mockReturnValue({ meta: { wxw_favourite_button: 'tray' } });
   mount('cat');
-  fireEvent.click(screen.getByText('pick cat'));
+  pickFrom(screen.getByText('♥'), 'cat');
   expect(screen.queryByRole('heading')).toBeNull();
   expect(updateReaction).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { pressed: true }));
@@ -108,6 +131,7 @@ it('ignores the current picker choice and confirms removal from its chip', async
 });
 
 it('uses the native unfavourite tooltip and removes a lone heart directly', async () => {
+  getInitialState.mockReturnValue({ meta: { wxw_favourite_button: 'tray' } });
   mount('❤️', ['❤️']);
   await act(async () => fireEvent.click(screen.getByTitle(messages['status.remove_favourite'])));
   expect(updateReaction).toHaveBeenCalledExactlyOnceWith('1', { name: '❤️' }, true);
@@ -134,14 +158,72 @@ it('still confirms removal from a selected chip in direct mode', async () => {
   expect(updateReaction).toHaveBeenCalledExactlyOnceWith('1', expect.objectContaining({ name: 'cat' }), true);
 });
 
-it('adds the first reaction directly', async () => {
+it('adds the first reaction from the favourite button in tray mode', () => {
+  getInitialState.mockReturnValue({ meta: { wxw_favourite_button: 'tray' } });
   mount(null);
-  await act(async () => fireEvent.click(screen.getByText('pick cat')));
+  expect(screen.queryByText('+')).toBeNull();
+  pickFrom(screen.getByText('♥'), 'cat');
   expect(updateReaction).toHaveBeenCalledExactlyOnceWith('1', expect.objectContaining({ name: 'cat' }), false);
   expect(screen.queryByRole('heading')).toBeNull();
 });
 
+it.each([{ names: [] }, { names: ['❤️'] }])('shows only the add button with $names when the bar is always shown in direct mode', ({ names }) => {
+  getInitialState.mockReturnValue({ meta: { wxw_reaction_bar: 'always' } });
+  const onFavourite = vi.fn();
+  mount(null, names, onFavourite);
+  fireEvent.click(screen.getByText('♥'));
+  expect(onFavourite).toHaveBeenCalledOnce();
+  const plus = screen.getByRole('button', { name: messages['wxw_reactions.add'] });
+  expect(plus.closest('.wxw-reaction-row').querySelector('.wxw-reaction-chip')).toBeNull();
+  pickFrom(plus, 'fox');
+  expect(updateReaction).toHaveBeenCalledExactlyOnceWith('1', expect.objectContaining({ name: 'fox' }), false);
+});
+
+it.each(['direct', 'tray'])('shows the automatic row on the first non-heart update and gives only direct mode a plus (%s)', mode => {
+  getInitialState.mockReturnValue({ meta: { wxw_favourite_button: mode } });
+  const store = mount(null, ['❤️']);
+  const plus = () => screen.queryByText('+');
+  expect(plus()).toBeNull();
+  act(() => store.dispatch({ type: 'WXW_REACTION_UPDATE', id: '1', reactions: [{ name: 'cat', count: 1 }] }));
+  expect(screen.getByRole('button', { name: /cat/, pressed: false })).toBeTruthy();
+  expect(Boolean(plus())).toBe(mode === 'direct');
+  act(() => store.dispatch({ type: 'WXW_REACTION_UPDATE', id: '1', reactions: [{ name: 'cat', count: 0 }] }));
+  expect(plus()).toBeNull();
+});
+
+it('keeps the picker on the favourite button even when tray mode requests an always-visible bar', () => {
+  getInitialState.mockReturnValue({ meta: { wxw_favourite_button: 'tray', wxw_reaction_bar: 'always' } });
+  mount(null);
+  expect(screen.queryByText('+')).toBeNull();
+  pickFrom(screen.getByText('♥'), 'cat');
+  expect(updateReaction).toHaveBeenCalledOnce();
+});
+
+it.each(['direct', 'tray'])('skips the reaction row and uses native favourites when hidden in %s mode', mode => {
+  getInitialState.mockReturnValue({ meta: { wxw_favourite_button: mode, wxw_reaction_bar: 'never' } });
+  const onFavourite = vi.fn();
+  mount('cat', ['cat'], onFavourite);
+  expect(document.querySelector('.wxw-reaction-row')).toBeNull();
+  expect(useStatusReactions).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('♥'));
+  expect(onFavourite).toHaveBeenCalledOnce();
+  expect(updateReaction).not.toHaveBeenCalled();
+});
+
+it('places the plus after the visible reactions and before More without using a reaction slot', () => {
+  getInitialState.mockReturnValue({ meta: { wxw_favourite_button: 'direct' } });
+  mount(null, Array.from({ length: 18 }, (_, i) => 'emoji' + i));
+  const plus = screen.getByRole('button', { name: messages['wxw_reactions.add'] });
+  const row = plus.closest('.wxw-reaction-row');
+  const chips = row.querySelectorAll('.wxw-reaction-chip');
+  const more = screen.getByRole('link', { name: messages['wxw_reactions.more_types'] });
+  expect(chips).toHaveLength(16);
+  expect(chips[15].nextElementSibling).toBe(plus);
+  expect(plus.nextElementSibling).toBe(more.parentElement);
+});
+
 it('shows the selected chip immediately and hides the row when only a heart remains', () => {
+  getInitialState.mockReturnValue({ meta: { wxw_favourite_button: 'tray' } });
   const store = mount(null, ['❤️']);
   const own = name => act(() => store.dispatch({ type: 'WXW_REACTION_PERSONAL_CHANGED', own: name }));
   const chip = () => screen.queryByRole('button', { name: /cat/, pressed: true })?.closest('.wxw-reaction-chip');

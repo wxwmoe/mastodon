@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useDispatch } from 'react-redux';
 
+import { reactionBarVisibility } from '@/mastodon/initial_state';
+
 import { ReactionTimelineContext, releaseReactionTimeline, retainReactionPosts } from './wxw_reaction_store';
 import { listenToReactionTimeline, reactionPageSize } from './wxw_reaction_subscriptions';
 
@@ -12,7 +14,11 @@ export function ReactionTimeline({ timeline, children }) {
   return <ReactionTimelineContext.Provider value={owner}>{children}</ReactionTimelineContext.Provider>;
 }
 
-export function ReactionStatusList({ timeline, statusIds, featuredStatusIds, bindToDocument, children }) {
+export function ReactionStatusList(props) {
+  return reactionBarVisibility === 'never' ? props.children : <SubscribedStatusList {...props} />;
+}
+
+function SubscribedStatusList({ timeline, statusIds, featuredStatusIds, bindToDocument, children }) {
   const dispatch = useDispatch();
   const previous = useRef(null);
   const list = useMemo(() => {

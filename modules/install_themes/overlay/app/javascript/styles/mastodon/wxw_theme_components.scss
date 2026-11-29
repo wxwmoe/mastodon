@@ -60,7 +60,7 @@ html.has-modal > body.layout-multiple-columns {
   outline-offset: -2px;
 }
 
-:root .reactions-bar.wxw-announcement-reactions {
+:root .reactions-bar:is(.wxw-announcement-reactions, .wxw-reaction-row) {
   .reactions-bar__item.active {
     background: var(--color-bg-brand-softest);
   }

@@ -9,7 +9,7 @@ import { fetchReactionAccounts, receiveOwnReaction, releaseReactionTimeline, upd
 import { receiveTimelineStatuses } from '../wxw_reaction_subscriptions';
 import { ReactionStatusList, ReactionTimeline } from '../wxw_reaction_timeline';
 
-const test = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), sockets: [] }));
+const test = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), sockets: [], bar: 'auto' }));
 let state;
 const dispatched = vi.fn(action => action);
 const dispatch = action => typeof action === 'function' ? action(dispatch, () => state) : dispatched(action);
@@ -26,7 +26,7 @@ vi.mock('@/mastodon/api', async importOriginal => {
     } }),
   }) };
 });
-vi.mock('@/mastodon/initial_state', () => ({ getAccessToken: () => 'test' }));
+vi.mock('@/mastodon/initial_state', () => ({ getAccessToken: () => 'test', get reactionBarVisibility() { return test.bar; } }));
 vi.mock('@gamestdio/websocket', () => ({
   default: class {
     static OPEN = 1;
@@ -52,8 +52,27 @@ function Columns({ page }) {
 
 afterEach(() => {
   cleanup();
+  test.bar = 'auto';
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it('skips page and live reaction subscriptions and REST polling when the bar is hidden', async () => {
+  test.bar = 'never';
+  vi.useFakeTimers();
+  state = fromJS({ statuses: { '1': {}, '2': {}, '3': {} }, meta: { streaming_api_base_url: 'ws://stream.test' } });
+  const sockets = test.sockets.length;
+  const view = render(<ReactionStatusList timeline='home' statusIds={fromJS(['1'])}>timeline</ReactionStatusList>);
+  act(() => {
+    receiveTimelineStatuses('home', [{ id: '2' }]);
+    receiveTimelineStatuses('home', [{ id: '3' }], true);
+    window.dispatchEvent(new Event('focus'));
+  });
+  await act(() => vi.advanceTimersByTimeAsync(30100));
+  expect(view.container.textContent).toBe('timeline');
+  expect(test.sockets).toHaveLength(sockets);
+  expect(test.get).not.toHaveBeenCalled();
+  expect(test.post).not.toHaveBeenCalled();
 });
 
 it('retains posts within a timeline, releases just its posts on navigation, and polls only visible posts while disconnected', async () => {

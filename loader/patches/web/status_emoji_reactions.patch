@@ -428,18 +428,20 @@
        }
 --- a/app/javascript/mastodon/actions/streaming.js
 +++ b/app/javascript/mastodon/actions/streaming.js
-@@ -1,5 +1,6 @@
+@@ -1,5 +1,7 @@
  // @ts-check
  
 +import { receiveOwnReaction } from '../features/emoji/wxw_reaction_store';
++import { reactionBarVisibility } from '../initial_state';
  import { getLocale } from '../locales';
  import { connectStream } from '../stream';
  
-@@ -133,6 +134,12 @@
+@@ -133,6 +135,13 @@
            // @ts-expect-error
            dispatch(updateAnnouncementsReaction(JSON.parse(data.payload)));
            break;
 +        case 'wxw.reactions': {
++          if (reactionBarVisibility === 'never') break;
 +          // @ts-expect-error
 +          const { status_id, name, reactions, seq } = JSON.parse(data.payload);
 +          dispatch(receiveOwnReaction(status_id, name ?? null, { reactions, seq }));
@@ -450,19 +452,24 @@
            break;
 --- a/app/javascript/mastodon/reducers/statuses.js
 +++ b/app/javascript/mastodon/reducers/statuses.js
-@@ -31,7 +31,10 @@
+@@ -31,7 +31,15 @@
  } from '../actions/statuses';
  import { setStatusQuotePolicy } from '../actions/statuses_typed';
  
 -const importStatus = (state, status) => state.set(status.id, fromJS(status));
 +import { reactionRead } from '../features/emoji/wxw_reaction_reads';
 +import { importReactionStatus, reduceReactionStatus } from '../features/emoji/wxw_reaction_state';
++import { reactionBarVisibility } from '../initial_state';
 +
-+const importStatus = (state, status) => state.set(status.id, importReactionStatus(state.get(status.id), fromJS(status), reactionRead(status.wxw_reactions, status.id)));
++const importStatus = (state, status) => {
++  const record = fromJS(status);
++  if (reactionBarVisibility === 'never') return state.set(status.id, record);
++  return state.set(status.id, importReactionStatus(state.get(status.id), record, reactionRead(status.wxw_reactions, status.id)));
++};
  
  const importStatuses = (state, statuses) =>
    state.withMutations(mutable => statuses.forEach(status => importStatus(mutable, status)));
-@@ -102,6 +105,12 @@
+@@ -102,6 +110,12 @@
        return removeStatusStub(state, action.id);
      }
    }
@@ -686,13 +693,20 @@
                }
 --- a/app/javascript/mastodon/initial_state.ts
 +++ b/app/javascript/mastodon/initial_state.ts
-@@ -49,4 +49,6 @@
+@@ -49,4 +49,7 @@
    terms_of_service_enabled: boolean;
    emoji_style?: string;
 +  wxw_favourite_button?: 'tray' | 'direct';
++  wxw_reaction_bar?: 'auto' | 'always' | 'never';
 +  wxw_reaction_order?: 'auto' | 'arrival' | 'count' | 'available';
    wrapstodon?: InitialStateWrapstodon | null;
  }
+@@ -124,4 +127,5 @@
+ export const owner = getMeta('owner');
+ export const profile_directory = getMeta('profile_directory');
++export const reactionBarVisibility = getMeta('wxw_reaction_bar') ?? 'auto';
+ export const reduceMotion = getMeta('reduce_motion');
+ export const registrationsOpen = getMeta('registrations_open');
 --- a/app/javascript/mastodon/service_worker/caching.ts
 +++ b/app/javascript/mastodon/service_worker/caching.ts
 @@ -3,4 +3,11 @@
@@ -741,14 +755,16 @@
  
 --- a/app/javascript/mastodon/api.ts
 +++ b/app/javascript/mastodon/api.ts
-@@ -7,6 +7,7 @@
+@@ -7,7 +7,8 @@
  import axios from 'axios';
  import LinkHeader from 'http-link-header';
  
+-import { getAccessToken } from './initial_state';
 +import { parseReactionResponse, trackReactionRequests } from './features/emoji/wxw_reaction_reads';
- import { getAccessToken } from './initial_state';
++import { getAccessToken, reactionBarVisibility } from './initial_state';
  import ready from './ready';
  
+ export const getLinks = (response: AxiosResponse) => {
 @@ -102,7 +103,7 @@
      transformResponse: [
        function (data: unknown) {
@@ -762,7 +778,7 @@
      ],
    });
  
-+  trackReactionRequests(instance);
++  if (reactionBarVisibility !== 'never') trackReactionRequests(instance);
    instance.interceptors.response.use(
      (response: AxiosResponse) => {
        if (response.headers.deprecation) {

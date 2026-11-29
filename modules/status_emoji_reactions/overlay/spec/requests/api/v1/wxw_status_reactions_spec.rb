@@ -212,14 +212,21 @@ RSpec.describe 'Status emoji reactions' do
     expect(response.parsed_body.fetch('reactions').pluck('name')).to eq %w(❤️ 👍 ✨)
   end
 
-  it 'includes explicit emoji per actor in individual, grouped and inline notifications' do
+  it 'includes explicit local and federated emoji in individual, grouped and inline notifications even with the bar hidden' do
     reader = Fabricate(:user)
+    reader.settings['web.wxw_reaction_bar'] = 'never'
+    reader.save!
     ordinary = Fabricate(:remote_account, domain: 'plain.example')
+    remote = Fabricate(:remote_account)
+    heart_sender = Fabricate(:remote_account)
     emoji = Fabricate(:custom_emoji, shortcode: 'wave', image: attachment_fixture('avatar.gif'))
     target = Fabricate(:status, account: reader.account)
-    by_emoji = Wxw::StatusReactionService.new.set(user.account, target, ':wave:')
-    plain = Favourite.create!(account: ordinary, status: target)
-    [by_emoji, plain].each do |favourite|
+    service = Wxw::StatusReactionService.new
+    service.set(user.account, target, ':wave:')
+    [[remote, '🎉'], [heart_sender, '❤️'], [ordinary, nil]].each do |actor, name|
+      service.receive(actor, target, "#{actor.uri}/likes/1", name, [], target_uri: ActivityPub::TagManager.instance.uri_for(target))
+    end
+    target.favourites.order(:id).each do |favourite|
       notification = Notification.new(account: reader.account, type: :favourite, activity: favourite, from_account: favourite.account)
       notification.set_group_key!
       notification.save!
@@ -232,6 +239,8 @@ RSpec.describe 'Status emoji reactions' do
     by_actor = response.parsed_body.index_by { |n| n.dig('account', 'id') }
     art = by_actor.fetch(user.account_id.to_s).fetch('wxw_reaction')
     expect(art).to include('name' => emoji.shortcode, 'url' => end_with(emoji.image.url(:original)), 'static_url' => end_with(emoji.image.url(:static)))
+    expect(by_actor.fetch(remote.id.to_s).fetch('wxw_reaction')).to eq('name' => '🎉')
+    expect(by_actor.fetch(heart_sender.id.to_s).fetch('wxw_reaction')).to eq('name' => '❤️')
     expect(by_actor.fetch(ordinary.id.to_s)).not_to have_key('wxw_reaction')
     get "/api/v1/notifications/#{notices.first.id}", headers: auth
     expect(response.parsed_body.fetch('wxw_reaction')).to eq(art)
@@ -241,8 +250,8 @@ RSpec.describe 'Status emoji reactions' do
     get '/api/v2/notifications', params: { grouped_types: ['favourite'] }, headers: auth
     expect(response).to have_http_status(:ok)
     group = response.parsed_body.fetch('notification_groups').sole
-    expect(group.fetch('sample_account_ids')).to contain_exactly(user.account_id.to_s, ordinary.id.to_s)
-    expect(group.fetch('wxw_reactions')).to eq(user.account_id.to_s => art)
+    expect(group.fetch('sample_account_ids')).to contain_exactly(user.account_id.to_s, remote.id.to_s, heart_sender.id.to_s, ordinary.id.to_s)
+    expect(group.fetch('wxw_reactions')).to eq(user.account_id.to_s => art, remote.id.to_s => { 'name' => '🎉' }, heart_sender.id.to_s => { 'name' => '❤️' })
   end
 
   it 'combines plain favourites with explicit hearts, and protects private lists' do

@@ -10,11 +10,10 @@
   vertical-align: middle;
 }
 
-.wxw-reaction-row {
-  display: flex;
-  flex-wrap: wrap;
+.reactions-bar.wxw-reaction-row {
   gap: 4px;
-  margin-block: 8px 4px;
+  margin: 8px 0 4px;
+  width: auto;
   min-inline-size: 0;
 
   &:empty {

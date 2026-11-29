@@ -5,7 +5,8 @@ module Wxw::ReactionPreferences
 
   included do
     namespace :web do
-      setting :wxw_favourite_button, default: 'tray', in: %w(tray direct)
+      setting :wxw_favourite_button, default: 'direct', in: %w(direct tray)
+      setting :wxw_reaction_bar, default: 'auto', in: %w(auto always never)
       setting :wxw_reaction_order, default: 'auto', in: %w(auto arrival count available)
     end
   end

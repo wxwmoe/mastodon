@@ -14,7 +14,7 @@ import { AnimatedNumber } from '@/mastodon/components/animated_number';
 import { Avatar } from '@/mastodon/components/avatar';
 import { Icon } from '@/mastodon/components/icon';
 import { Popover } from '@/mastodon/components/popover';
-import { initialState, me } from '@/mastodon/initial_state';
+import { initialState, me, reactionBarVisibility } from '@/mastodon/initial_state';
 import EmojiPickerDropdown from '@/mastodon/features/compose/containers/emoji_picker_dropdown_container';
 import AddIcon from '@/material-icons/400-24px/add.svg?react';
 import SettingsIcon from '@/material-icons/400-24px/settings.svg?react';
@@ -200,12 +200,20 @@ export function ReactionPicker({ onPick, trigger = undefined, title = undefined,
   );
 }
 
+function usesDirectFavouriteButton() {
+  return initialState?.meta.wxw_favourite_button !== 'tray';
+}
+
 export function StatusReactionPicker({ id, children }) {
+  if (!me || reactionBarVisibility === 'never' || usesDirectFavouriteButton()) return children;
+  return <FavouriteTrayTrigger id={id}>{children}</FavouriteTrayTrigger>;
+}
+
+function FavouriteTrayTrigger({ id, children }) {
   const intl = useIntl();
   const dispatch = useDispatch();
   const own = useSelector(state => state.getIn(['statuses', id, 'wxw_own_reaction']));
   const removeHeart = useSelector(state => own === '❤️' && (state.getIn(['statuses', id, 'wxw_legacy_favourite']) || !hasReactionRow(selectReactionRows(state, id))));
-  if (!me || initialState?.meta.wxw_favourite_button === 'direct') return children;
   if (removeHeart) {
     return cloneElement(children, {
       onClick: () => dispatch(updateReaction(id, { name: own }, true)).catch(error => dispatch(showAlertForError(error))),
@@ -390,14 +398,20 @@ function useVisibleReactionRows(rows, id, detailed) {
   return visible;
 }
 
-export function StatusReactionRow({ id, acct, detailed = false, focusReactions = false, onLogin }) {
+export function StatusReactionRow(props) {
+  return reactionBarVisibility === 'never' ? null : <ReactionRow {...props} />;
+}
+
+function ReactionRow({ id, acct, detailed = false, focusReactions = false, onLogin }) {
   const intl = useIntl();
   const dispatch = useDispatch();
   const [rows, anchor] = useStatusReactions(id, detailed);
   const own = useSelector(state => state.getIn(['statuses', id, 'wxw_own_reaction']));
   const visibleRows = useVisibleReactionRows(rows, id, detailed);
-  const showRow = hasReactionRow(rows);
-  const transitions = useReactionTransitions(showRow ? visibleRows : []);
+  const showChips = hasReactionRow(rows);
+  const showPicker = !!me && usesDirectFavouriteButton() && (showChips || reactionBarVisibility === 'always');
+  const showRow = showChips || showPicker;
+  const transitions = useReactionTransitions(showChips ? visibleRows : []);
   useEffect(() => {
     if (!focusReactions || !showRow) return;
     const frame = requestAnimationFrame(() => {
@@ -431,7 +445,7 @@ export function StatusReactionRow({ id, acct, detailed = false, focusReactions =
     }
   };
   return (
-    <div className='wxw-reaction-row' data-wxw-emoji-preview='off' id={detailed && showRow ? 'reactions' : undefined} ref={anchor} tabIndex={detailed && showRow ? -1 : undefined} onClick={(e) => e.stopPropagation()}>
+    <div className='reactions-bar wxw-reaction-row' data-wxw-emoji-preview='off' id={detailed && showRow ? 'reactions' : undefined} ref={anchor} tabIndex={detailed && showRow ? -1 : undefined} onClick={(e) => e.stopPropagation()}>
       {transitions(({ scale }, row, { phase }) => (
         <ReactionChip
           key={row.name}
@@ -444,7 +458,8 @@ export function StatusReactionRow({ id, acct, detailed = false, focusReactions =
           leaving={phase === 'leave'}
         />
       ))}
-      {showRow && visibleRows.length < rows.length && (
+      {showPicker && <ReactionPicker currentReaction={own} onPick={row => dispatch(updateReaction(id, row, false))} />}
+      {visibleRows.length < rows.length && (
         <div className='wxw-reaction-more'>
           <Link to={{ pathname: `/@${acct}/${id}`, hash: '#reactions', state: { focusTarget: false } }}>
             <FormattedMessage id='wxw_reactions.more_types' defaultMessage='More!' />

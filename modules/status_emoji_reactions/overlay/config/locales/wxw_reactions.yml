@@ -6,6 +6,12 @@ en:
       hint: "With “Favorite directly”, click once to favorite a post and again to undo it."
       tray: "Open reaction palette"
       direct: "Favorite directly"
+    bar:
+      label: "Reaction bar visibility"
+      hint: "Auto shows the bar when a post has a reaction other than a red heart. Reaction notifications still show the emoji when you select “Always hide”."
+      auto: "Auto"
+      always: "Always show"
+      never: "Always hide"
     order:
       label: "Reaction bar order"
       hint: "Auto shows the most-used reactions first. Ties follow arrival order."
@@ -25,6 +31,12 @@ ja:
       hint: "「直接お気に入りにする」を選ぶと、クリックでお気に入りに登録し、もう一度クリックすると解除します。"
       tray: "リアクションパレットを開く"
       direct: "直接お気に入りにする"
+    bar:
+      label: "リアクションバーの表示"
+      hint: "自動では、赤いハート以外のリアクションがある投稿に表示します。「常に非表示」でも、リアクション通知には絵文字が表示されます。"
+      auto: "自動"
+      always: "常に表示"
+      never: "常に非表示"
     order:
       label: "リアクションの並び順"
       hint: "自動ではリアクション数の多い順に表示し、同数の場合は到着順に並べます。"
@@ -44,6 +56,12 @@ zh-CN:
       hint: "选择「直接喜欢」后，点一下表示喜欢，再点一下取消。"
       tray: "打开回应托盘"
       direct: "直接喜欢"
+    bar:
+      label: "表情回应栏显示"
+      hint: "自动在嘟文有红心以外的回应时显示回应栏。始终隐藏时，回应通知仍会显示表情。"
+      auto: "自动"
+      always: "始终显示"
+      never: "始终隐藏"
     order:
       label: "表情回应栏排序"
       hint: "自动优先展示计数靠前的回应，同计数下按到达排序。"
@@ -63,6 +81,12 @@ zh-HK:
       hint: "選擇「直接加入最愛」後，按一下加入最愛，再按一下取消。"
       tray: "開啟回應托盤"
       direct: "直接加入最愛"
+    bar:
+      label: "表情回應欄顯示"
+      hint: "自動在帖文有紅心以外的回應時顯示回應欄。選擇「一律隱藏」時，回應通知仍會顯示表情。"
+      auto: "自動"
+      always: "一律顯示"
+      never: "一律隱藏"
     order:
       label: "表情回應欄排序"
       hint: "自動優先顯示計數較高的回應，計數相同時按到達順序排列。"
@@ -82,6 +106,12 @@ zh-TW:
       hint: "選擇「直接加入最愛」後，點一下加入最愛，再點一下取消。"
       tray: "開啟回應托盤"
       direct: "直接加入最愛"
+    bar:
+      label: "表情回應欄顯示"
+      hint: "自動在嘟文有紅心以外的回應時顯示回應欄。選擇「一律隱藏」時，回應通知仍會顯示表情。"
+      auto: "自動"
+      always: "一律顯示"
+      never: "一律隱藏"
     order:
       label: "表情回應欄排序"
       hint: "自動優先顯示計數較高的回應，計數相同時按到達順序排列。"
