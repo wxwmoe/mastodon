@@ -83,8 +83,28 @@ function mount(own, names = ['cat', 'fox'], onFavourite) {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   getInitialState.mockReset();
   vi.clearAllMocks();
+});
+
+it('keeps the accounts preview open when repositioning moves the pointer back onto the reaction', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  fetchReactionAccounts.mockReturnValue(async () => ({ accounts: [] }));
+  mount(null, ['cat']);
+  const trigger = screen.getByRole('button', { name: /cat/, pressed: false });
+  fireEvent.mouseOver(trigger, { relatedTarget: document.body });
+  await act(() => vi.advanceTimersByTimeAsync(250));
+  const panel = screen.getByRole('dialog');
+
+  fireEvent.mouseOut(trigger, { relatedTarget: panel });
+  fireEvent.mouseOut(panel, { relatedTarget: trigger });
+  await act(() => vi.advanceTimersByTimeAsync(250));
+  expect(screen.queryByRole('dialog')).toBe(panel);
+
+  fireEvent.mouseOut(trigger, { relatedTarget: document.body });
+  await act(() => vi.advanceTimersByTimeAsync(250));
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('passes both avatar variants from the accounts list to the Mastodon avatar', async () => {

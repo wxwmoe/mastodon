@@ -272,14 +272,20 @@ function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
     };
   }, [id, row.name, open, dispatch]);
   const peek = () => {
+    clear();
     if (!open && !skipFocus.current) {
-      clear();
       delay.current = setTimeout(() => show(row.name, 'peek'), 250);
     }
   };
-  const leave = () => {
+  const leave = ({ relatedTarget }) => {
+    // The portaled panel can pass under a stationary pointer while it is being positioned.
+    const regions = [anchor.current, panel];
+    if (relatedTarget instanceof Node && regions.some(el => el?.contains(relatedTarget))) return;
     clear();
-    if (open === 'peek') delay.current = setTimeout(() => close(false), 200);
+    if (open !== 'peek') return;
+    delay.current = setTimeout(() => {
+      if (!regions.some(el => el?.matches(':hover, :focus-within'))) close(false);
+    }, 200);
   };
   const more = async () => {
     if (!page?.next_max_id || loadingMore) return;
