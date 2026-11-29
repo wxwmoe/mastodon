@@ -221,16 +221,24 @@
   }
 }
 
-.emoji-mart {
-  .emoji-mart-category:has(.wxw-emoji-category-toggle) {
-    &:not(:has(.wxw-emoji-category-toggle[aria-expanded='true'])) .emoji-mart-category-list {
-      display: none;
-    }
+.wxw-picker-category .emoji-mart-category-label span {
+  padding-inline-end: 24px;
+}
 
-    .emoji-mart-category-label span {
-      padding-inline-end: 24px;
-    }
+.wxw-picker-grid {
+  position: relative;
+
+  > li {
+    position: absolute;
   }
+}
+
+.wxw-picker-metrics {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .wxw-emoji-category-toggle {

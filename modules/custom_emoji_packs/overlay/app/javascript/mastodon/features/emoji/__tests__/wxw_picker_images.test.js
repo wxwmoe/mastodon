@@ -13,7 +13,7 @@ beforeEach(() => {
   });
   menu = document.createElement('div');
   menu.className = 'emoji-mart';
-  menu.innerHTML = '<div><section><button aria-expanded="false"></button><ul class="emoji-mart-category-list"></ul></section></div>';
+  menu.innerHTML = '<div><section><ul class="emoji-mart-category-list"></ul></section></div>';
   document.body.append(menu);
 });
 afterEach(() => {
@@ -26,7 +26,8 @@ afterEach(() => {
 function start(count) {
   const scroll = menu.firstElementChild;
   const section = scroll.firstElementChild;
-  scroll.getBoundingClientRect = section.getBoundingClientRect = () => ({ top: 0, bottom: 100, height: 100 });
+  scroll.getBoundingClientRect = () => ({ top: 0, bottom: 100, height: 100 });
+  section.getBoundingClientRect = () => ({ top: 0, bottom: 200, height: 200 });
   const jobs = Array.from({ length: count }, (_, i) => {
     const image = document.createElement('img');
     image.className = 'lazy';
@@ -34,11 +35,12 @@ function start(count) {
     const job = { image };
     image.decode = vi.fn(() => new Promise((resolve, reject) => { job.resolve = resolve; job.reject = reject; }));
     const item = document.createElement('li');
+    item.getBoundingClientRect = () => ({ top: 100 + i });
     item.append(image);
     section.querySelector('ul').append(item);
     return job;
   });
-  loader = createPickerImageLoader({scroll, categories: ['custom'], categoryRefs: { 'category-0': { container: section } }, props: { perLine: 8 }});
+  loader = createPickerImageLoader({scroll, categories: ['custom'], categoryRefs: { 'category-0': { container: section, props: {} } }});
   loader.start();
   return jobs;
 }
@@ -53,6 +55,33 @@ it('limits idle requests to four, shares sixteen slots with visible images and c
   loader = undefined;
   await vi.runAllTimersAsync();
   expect(jobs.every(job => !job.image.hasAttribute('src'))).toBe(true);
+});
+
+it('warms one folded row from the catalog without mounting images and cancels it on close', async () => {
+  const scroll = menu.firstElementChild;
+  const section = scroll.firstElementChild;
+  section.replaceChildren(document.createElement('button'));
+  scroll.getBoundingClientRect = section.getBoundingClientRect = () => ({ top: 0, bottom: 100, height: 100 });
+  const images = [];
+  vi.stubGlobal('Image', class {
+    constructor() {
+      const image = document.createElement('img');
+      image.decode = () => new Promise(() => {});
+      images.push(image);
+      return image;
+    }
+  });
+  const emojis = Array.from({ length: 2000 }, (_, i) => ({ imageUrl: `/emoji/${i}.png` }));
+  const group = { container: section, props: { grid: { columns: 6 }, emojis }, state: { expanded: false } };
+  loader = createPickerImageLoader({ scroll, categories: ['custom'], categoryRefs: { 'category-0': group } });
+  loader.start();
+  await vi.advanceTimersByTimeAsync(300);
+  expect(section.querySelector('img')).toBeNull();
+  expect(images).toHaveLength(6);
+  expect(images.filter(image => image.hasAttribute('src'))).toHaveLength(4);
+  loader.stop();
+  loader = undefined;
+  expect(images.every(image => !image.hasAttribute('src'))).toBe(true);
 });
 
 it('loads new visible items first, then retries at one, two and four seconds and stops after three retries', async () => {

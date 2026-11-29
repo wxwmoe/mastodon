@@ -10,7 +10,7 @@ function firstItemBelow(items, edge) {
 }
 
 // All visible images take priority over the next screen and one nearby folded row.
-function nearbyImages(picker) {
+function nearbyImages(picker, foldedRow) {
   const view = picker.scroll.getBoundingClientRect();
   const next = view.bottom + view.height;
   const images = [];
@@ -22,28 +22,20 @@ function nearbyImages(picker) {
     const box = section.getBoundingClientRect();
     if (!box.height || box.bottom <= view.top) continue;
     if (box.top >= next) break;
+    if (group.props.grid && !group.state.expanded) {
+      if (!closed && group.props.emojis[0]?.imageUrl) closed = group;
+      continue;
+    }
+    if (box.bottom <= view.bottom) continue;
     const items = section.querySelector('.emoji-mart-category-list')?.children;
-    if (!items?.length) continue;
-    const folded = section.querySelector('[aria-expanded="false"]');
-    let target = images;
-    let start = 0;
-    let end = items.length;
-    if (folded) {
-      if (closed) continue;
-      target = [];
-      end = Math.min(end, picker.props.perLine);
-    } else {
-      if (box.bottom <= view.bottom) continue;
-      start = firstItemBelow(items, view.bottom);
-    }
-    for (let i = start; i < end; i++) {
-      if (!folded && items[i].getBoundingClientRect().top >= next) break;
+    if (!items) continue;
+    for (let i = firstItemBelow(items, view.bottom); i < items.length; i++) {
+      if (items[i].getBoundingClientRect().top >= next) break;
       const image = items[i].querySelector('img[data-src]');
-      if (image) target.push(image);
+      if (image) images.push(image);
     }
-    if (folded && target.length) closed = target;
   }
-  return images.concat(closed ?? []);
+  return images.concat(foldedRow(closed));
 }
 
 const MAX_VISIBLE = 16;
@@ -60,7 +52,28 @@ export function createPickerImageLoader(picker) {
   const idle = window.requestIdleCallback?.bind(window) ?? (fn => window.setTimeout(fn, 80));
   const cancelIdle = window.cancelIdleCallback?.bind(window) ?? window.clearTimeout.bind(window);
   let menu, timer, callback, retryTimer, nearby;
+  let foldedGroup;
+  let samples = [];
   let open = false;
+
+  function foldedRow(group) {
+    if (group === foldedGroup) return samples;
+    for (const image of samples) {
+      retries.delete(image);
+      if (pending.delete(image)) image.removeAttribute('src');
+    }
+    foldedGroup = group;
+    samples = (group?.props.emojis.slice(0, group.props.grid.columns) ?? []).map(emoji => {
+      const image = new Image();
+      image.dataset.src = emoji.imageUrl;
+      return image;
+    });
+    return samples;
+  }
+
+  function available(image) {
+    return image.isConnected || samples.includes(image);
+  }
 
   const observer = new IntersectionObserver(entries => {
     if (!open) return;
@@ -82,7 +95,7 @@ export function createPickerImageLoader(picker) {
 
   function load(image, priority, attempt = 0) {
     const url = image.dataset.src;
-    if (!url || !image.isConnected || pending.has(image) || (!attempt && image.getAttribute('src') === url)) return;
+    if (!url || !available(image) || pending.has(image) || (!attempt && image.getAttribute('src') === url)) return;
     image.fetchPriority = priority;
     image.src = url;
     image.classList.remove('lazy');
@@ -115,7 +128,7 @@ export function createPickerImageLoader(picker) {
   }
 
   function retryHere(image) {
-    return image.isConnected && !pending.has(image) && (onScreen.has(image) || near.has(image));
+    return available(image) && !pending.has(image) && (onScreen.has(image) || near.has(image));
   }
 
   function scheduleIdle() {
@@ -139,7 +152,7 @@ export function createPickerImageLoader(picker) {
     callback = undefined;
     if (!open || document.hidden || visible.size) return;
     if (!nearby) {
-      nearby = navigator.connection?.saveData ? [] : nearbyImages(picker);
+      nearby = navigator.connection?.saveData ? [] : nearbyImages(picker, foldedRow);
       for (const image of nearby) near.add(image);
     }
     while (pending.size < MAX_BACKGROUND && nearby.length) {
@@ -176,6 +189,7 @@ export function createPickerImageLoader(picker) {
       onScreen.delete(image);
       retries.delete(image);
       visible.delete(image);
+      near.delete(image);
       if (pending.delete(image)) {
         image.removeAttribute('src');
         loadVisible();
@@ -207,6 +221,7 @@ export function createPickerImageLoader(picker) {
     retries.clear();
     for (const image of pending.keys()) image.removeAttribute('src');
     pending.clear();
+    foldedRow(undefined);
     picker.scroll.removeEventListener('scroll', reschedule);
     menu.removeEventListener('click', reschedule);
     menu.removeEventListener('input', reschedule);
