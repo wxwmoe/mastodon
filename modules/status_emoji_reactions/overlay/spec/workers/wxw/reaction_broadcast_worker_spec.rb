@@ -22,6 +22,12 @@ RSpec.describe Wxw::ReactionBroadcastWorker do
     service.remove(actor, post)
     expect(receipt.call('👍')).to match(status_id: post.id.to_s, seq: /\A\d+\z/, reactions: [{ name: '👍', count: 1 }])
     expect(receipt.call).to match(status_id: post.id.to_s, seq: /\A\d+\z/, reactions: [])
+    service.set(actor, post)
+    expect(receipt.call).to match(status_id: post.id.to_s, seq: /\A\d+\z/, reactions: [], legacy_favourite: true)
+    service.set(actor, post, '❤️')
+    expect(receipt.call('❤️')).to match(status_id: post.id.to_s, name: '❤️', seq: /\A\d+\z/, reactions: [{ name: '❤️', count: 1 }])
+    service.remove(actor, post)
+    expect(receipt.call('❤️')).to match(status_id: post.id.to_s, seq: /\A\d+\z/, reactions: [{ name: '❤️', count: 0 }])
   end
 
   it 'schedules one job at the ten-second boundary and sends the latest counts with one entry per post' do
@@ -30,7 +36,7 @@ RSpec.describe Wxw::ReactionBroadcastWorker do
     public_id = Fabricate(:status).id
     restricted_id = Fabricate(:status, visibility: :private).id
     Wxw::StatusReactionCount.insert_all!([
-      { status_id: public_id, name: '❤', count: 6 },
+      { status_id: public_id, name: '❤️', count: 6 },
       { status_id: public_id, name: ':cat:', count: 2 },
       { status_id: public_id, name: ':cat@peer.test:', count: 3 },
       { status_id: public_id, name: '🎉', count: 2 },
@@ -53,8 +59,8 @@ RSpec.describe Wxw::ReactionBroadcastWorker do
     sleep(1.1) if (now % 10) == 9
     now = RedisConnection.with(&:time).first.to_i
     stamp = now * 1_000_000
-    described_class.notify(public_id, nil, [['❤', 1, 6, stamp + 2, nil], [':cat:', 1, 2, stamp, emoji.id], [':cat@peer.test:', 1, 3, stamp, remote.id]])
-    described_class.notify(public_id, nil, [['❤', 1, 5, stamp + 1, nil], ['🍮', -1, 0, stamp, nil]])
+    described_class.notify(public_id, nil, [['❤️', 1, 6, stamp + 2, nil], [':cat:', 1, 2, stamp, emoji.id], [':cat@peer.test:', 1, 3, stamp, remote.id]])
+    described_class.notify(public_id, nil, [['❤️', 1, 5, stamp + 1, nil], ['🍮', -1, 0, stamp, nil]])
     described_class.notify(restricted_id, nil, [['👍', 1, 3, stamp, nil]])
     at, bucket = schedules.sole
     expect(at.to_i).to eq((bucket + 1) * 10)

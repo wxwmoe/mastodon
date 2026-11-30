@@ -33,7 +33,7 @@ class Wxw::StatusReactionCount < ApplicationRecord
   def self.lock_for_purge(favourites)
     sql = <<~SQL
       SELECT c.status_id FROM wxw_status_reaction_counts c
-      JOIN wxw_status_reactions r ON r.status_id = c.status_id AND COALESCE(r.name, '❤') = c.name
+      JOIN wxw_status_reactions r ON r.status_id = c.status_id AND r.name = c.name
       WHERE r.favourite_id IN (#{favourites.reorder(nil).select(:id).to_sql})
       ORDER BY c.status_id, c.name COLLATE "C" FOR UPDATE OF c
     SQL

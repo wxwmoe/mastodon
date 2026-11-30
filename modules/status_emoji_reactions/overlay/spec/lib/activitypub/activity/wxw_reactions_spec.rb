@@ -54,18 +54,45 @@ RSpec.describe Wxw::StatusReactionService do
     expect { described_class.new.set(post.account, post, Wxw::StatusReaction.storage_key(row[:name])) }.to raise_error(Mastodon::ValidationError)
   end
 
-  it 'counts an unknown shortcode without advertised artwork as an ordinary heart without fetching it' do
+  it 'retains a favourite for an unknown shortcode without advertised artwork or a matching cache entry' do
     Fabricate(:custom_emoji, shortcode: 'internal', domain: 'other.test')
     json = like(7, _misskey_reaction: ':internal:')
     deliver_to_inbox(json)
     expect(post.favourites.sole.wxw_status_reaction.name).to be_nil
-    expect(Wxw::StatusReaction.snapshots([post.id]).dig(post.id, :reactions)).to eq([{ name: '❤️', count: 1 }])
+    expect(Wxw::StatusReaction.snapshots([post.id]).dig(post.id, :reactions)).to be_empty
+    expect(post.reload.favourites_count).to eq(1)
     expect(a_request(:get, %r{https://peer\.test/})).not_to have_been_made
     undo(json)
     expect(post.favourites.reload).to be_empty
   end
 
-  it 'keeps the animated original advertised by Misskey and supplies its static preview' do
+  it 'tries advertised artwork first and falls back to a plain Like when the download cannot produce an image', :attachment_processing do
+    url = 'https://peer.test/emoji/missing.png'
+    tag = { 'type' => 'Emoji', 'name' => ':missing:', 'icon' => { 'url' => url } }
+    stub_request(:get, url).to_return({ status: 503 }, { body: 'not an image', headers: { 'Content-Type' => 'text/html' } })
+    [10, 11].each do |id|
+      activity = like(id, content: ':missing:', tag: [tag])
+      deliver_to_inbox(activity)
+      expect(post.favourites.reload.sole.wxw_status_reaction).to have_attributes(name: nil, activity_uri: activity.fetch('id'))
+      expect(Wxw::StatusReaction.snapshots([post.id]).dig(post.id, :reactions)).to be_empty
+      undo(activity)
+    end
+    expect(a_request(:get, url)).to have_been_made.twice
+    expect(CustomEmoji.exists?(domain: actor.domain, shortcode: 'missing')).to be(false)
+  end
+
+  it 'retains a cached attachment if the replacement advertised by the sender fails to load' do
+    emoji = Fabricate(:custom_emoji, domain: actor.domain, shortcode: 'wave')
+    url = 'https://peer.test/emoji/replaced.png'
+    stub_request(:get, url).to_return(status: 404)
+    tag = { 'type' => 'Emoji', 'name' => ':wave:', 'icon' => { 'url' => url } }
+    deliver_to_inbox(like(10, content: ':wave:', tag: [tag]))
+    expect(post.favourites.sole.wxw_status_reaction.custom_emoji).to eq(emoji)
+    expect(emoji.reload.image_file_name).to be_present
+    expect(a_request(:get, url)).to have_been_made.once
+  end
+
+  it 'keeps the animated original advertised by Misskey and supplies its static preview', :attachment_processing do
     url = 'https://peer.test/emoji/wave.gif'
     gif = Rails.root.join('spec/fixtures/files/avatar.gif').binread
     stub_request(:get, url).to_return(body: gif, headers: { 'Content-Type' => 'image/gif' })
@@ -91,9 +118,21 @@ RSpec.describe Wxw::StatusReactionService do
     expect(a_request(:get, image)).to have_been_made.once
   end
 
+  it 'repairs missing cached artwork using its previously advertised URL' do
+    url = 'https://peer.test/emoji/cached.png'
+    emoji = Fabricate(:custom_emoji, domain: actor.domain, shortcode: 'cached')
+    emoji.update_columns(image_remote_url: url, image_file_name: nil)
+    stub_request(:get, url).to_return(body: Rails.root.join('spec/fixtures/files/emojo.png').binread, headers: { 'Content-Type' => 'image/png' })
+    deliver_to_inbox(like(10, content: ':cached:'))
+    expect(post.favourites.sole.wxw_status_reaction.custom_emoji_id).to eq(emoji.id)
+    expect(emoji.reload.image_file_name).to be_present
+    expect(a_request(:get, url)).to have_been_made.once
+  end
+
   it 'reads unstyled Mastodon Likes and supplies local custom tags on outgoing activities' do
     deliver_to_inbox(like(4))
-    expect(Wxw::StatusReaction.snapshots([post.id]).fetch(post.id).fetch(:reactions).sole[:name]).to eq('❤️')
+    expect(post.favourites.sole.wxw_status_reaction.name).to be_nil
+    expect(Wxw::StatusReaction.snapshots([post.id]).dig(post.id, :reactions)).to be_empty
     local = Fabricate(:user).account
     remote_post = Fabricate(:status, account: actor, uri: "#{actor.uri}/notes/1")
     emoji = Fabricate(:custom_emoji)
@@ -108,6 +147,35 @@ RSpec.describe Wxw::StatusReactionService do
     expect(payloads.sole).to include('type' => 'Like', 'id' => "#{prefix}#{replacement.id}", 'content' => '👍')
     described_class.new.remove(local, remote_post)
     expect(Wxw::ReactionDelivery.where(account: local)).to be_empty
+  end
+
+  it 'sends a plain native Like and only puts a heart on the replacement explicitly selected by the user' do
+    local = Fabricate(:user).account
+    remote_post = Fabricate(:status, account: actor, uri: "#{actor.uri}/notes/heart")
+    native = FavouriteService.new.call(local, remote_post)
+    bare = Wxw::ReactionDelivery.where(account: local).sole.payload
+    expect(bare).to include('type' => 'Like', 'object' => remote_post.uri)
+    expect(bare.keys & %w(content _misskey_reaction tag)).to be_empty
+    explicit = described_class.new.set(local, remote_post, '❤️')
+    expect(explicit.id).not_to eq(native.id)
+    expect(remote_post.reload.favourites_count).to eq(1)
+    expect(Wxw::ReactionDelivery.where(account: local).sole.payload).to include('type' => 'Like', 'content' => '❤️', '_misskey_reaction' => '❤️')
+  end
+
+  it 'handles explicit and unmarked inbound Likes for the same post, including a delayed Undo' do
+    plain = like(20)
+    explicit = like(21, _misskey_reaction: '❤')
+    replacement = like(22)
+    deliver_to_inbox(plain)
+    deliver_to_inbox(explicit)
+    undo(plain)
+    expect(Wxw::StatusReaction.snapshots([post.id]).dig(post.id, :reactions)).to eq([{ name: '❤️', count: 1 }])
+    deliver_to_inbox(replacement)
+    undo(explicit)
+    expect(post.reload.favourites_count).to eq(1)
+    expect(Wxw::StatusReaction.snapshots([post.id]).dig(post.id, :reactions)).to be_empty
+    undo(replacement)
+    expect(post.reload.favourites_count).to eq(0)
   end
 
   it 'delivers the Undo of an ordinary favourite before the replacement reaction' do

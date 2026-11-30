@@ -36,11 +36,11 @@ vi.mock('@/mastodon/features/compose/containers/emoji_picker_dropdown_container'
     const toggle = () => setOpen(!open);
     const pick = name => {
       setOpen(false);
-      onPickEmoji({ id: name, custom: true });
+      onPickEmoji(name === '❤' || name === '☀' ? { native: name } : { id: name, custom: true });
     };
     return <>
       {trigger ? cloneElement(trigger, { onClick: toggle, title: triggerTitle }) : <button aria-label={triggerTitle} onClick={toggle}>+</button>}
-      {open && ['cat', 'fox'].map(name => <button key={name} onClick={() => pick(name)}>{'pick ' + name}</button>)}
+      {open && ['cat', 'fox', '❤', '☀'].map(name => <button key={name} onClick={() => pick(name)}>{'pick ' + name}</button>)}
     </>;
   },
 }));
@@ -214,6 +214,15 @@ it('adds the first reaction from the favourite button in tray mode', () => {
   expect(screen.queryByText('+')).toBeNull();
   pickFrom(screen.getByText('♥'), 'cat');
   expect(updateReaction).toHaveBeenCalledExactlyOnceWith('1', expect.objectContaining({ name: 'cat' }), false);
+  expect(screen.queryByRole('heading')).toBeNull();
+});
+
+it.each([['❤', '❤️'], ['☀', '☀️']])('allows a plain favourite to select the emoji presentation of %s', (picked, name) => {
+  getInitialState.mockReturnValue({ meta: { wxw_favourite_button: 'tray' } });
+  const store = mount(null, ['❤️']);
+  act(() => store.dispatch({ type: 'WXW_REACTION_PERSONAL_CHANGED', id: '1', own: null, legacy_favourite: true, seq: '1', reactions: [] }));
+  pickFrom(screen.getByText('♥'), picked);
+  expect(updateReaction).toHaveBeenCalledExactlyOnceWith('1', expect.objectContaining({ name }), false);
   expect(screen.queryByRole('heading')).toBeNull();
 });
 

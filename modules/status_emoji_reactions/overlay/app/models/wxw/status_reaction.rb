@@ -6,11 +6,9 @@ class Wxw::StatusReaction < ApplicationRecord
   end
 
   self.table_name = 'wxw_status_reactions'
-  HEART = '❤'
-  GROUP_KEY = "COALESCE(wxw_status_reactions.name, '❤')"
   FIRST_VOTE = <<~SQL.squish.freeze
     SELECT r.id, r.reacted_at, r.custom_emoji_id FROM wxw_status_reactions r
-    WHERE r.status_id = c.status_id AND COALESCE(r.name, '❤') = c.name AND r.favourite_id IS NOT NULL
+    WHERE r.status_id = c.status_id AND r.name = c.name AND r.favourite_id IS NOT NULL
     ORDER BY r.reacted_at, r.id LIMIT 1
   SQL
 
@@ -23,12 +21,11 @@ class Wxw::StatusReaction < ApplicationRecord
   end
 
   def self.native(value)
-    glyph = Wxw::EmojiMembers.unicode(value)
-    glyph == '❤️' ? HEART : glyph
+    Wxw::EmojiMembers.unicode(value)
   end
 
   def self.public_name(key)
-    key == HEART ? '❤️' : key&.delete_prefix(':')&.delete_suffix(':')
+    key&.delete_prefix(':')&.delete_suffix(':')
   end
 
   def self.storage_key(name)
@@ -56,11 +53,11 @@ class Wxw::StatusReaction < ApplicationRecord
   def self.snapshots(ids, viewer_id = nil, names: nil)
     return {} if ids.empty?
 
-    selected_names = "AND c.name IN (:names, CASE WHEN mine.id IS NOT NULL THEN COALESCE(mine.name, '❤') END)" if names
+    selected_names = 'AND c.name IN (:names, mine.name)' if names
     sql = sanitize_sql_array([<<~SQL, { viewer: viewer_id, ids: ids, names: names }])
       SELECT s.id, c.name, c.count, first_vote.custom_emoji_id,
-             mine.favourite_id IS NOT NULL AND COALESCE(mine.name, '❤') = c.name AS selected,
-             f.id IS NOT NULL AND mine.id IS NULL AS legacy, #{Wxw::StatusReactionCount::SNAPSHOT_ORDER}
+             mine.name = c.name AS selected,
+             f.id IS NOT NULL AND mine.name IS NULL AS legacy, #{Wxw::StatusReactionCount::SNAPSHOT_ORDER}
       FROM statuses s
       LEFT JOIN favourites f ON f.status_id = s.id AND f.account_id = :viewer
       LEFT JOIN wxw_status_reactions mine ON mine.favourite_id = f.id
@@ -93,7 +90,7 @@ class Wxw::StatusReaction < ApplicationRecord
     return { reactions: [], seq: flags.fetch('wxw_reaction_seq') } unless flags['wxw_counter_key']
 
     # Share counts and image lookups across recipients of the same original.
-    Rails.cache.fetch("wxw/reaction-fan-out/v3/#{id}/#{flags.fetch('wxw_counter_key')}", expires_in: 1.minute) do
+    Rails.cache.fetch("wxw/reaction-fan-out/v4/#{id}/#{flags.fetch('wxw_counter_key')}", expires_in: 1.minute) do
       snapshots([id])[id]
     end
   end
@@ -130,7 +127,7 @@ class Wxw::StatusReaction < ApplicationRecord
   end
 
   def self.local_match_for(status, key)
-    emoji_id = where(status_id: status.id).where.not(favourite_id: nil).where("#{GROUP_KEY} = ?", key).order(:reacted_at, :id).pick(:custom_emoji_id)
+    emoji_id = where(status_id: status.id, name: key).where.not(favourite_id: nil).order(:reacted_at, :id).pick(:custom_emoji_id)
     return unless emoji_id
 
     remote = available_emojis(CustomEmoji.where(id: emoji_id))
@@ -161,10 +158,6 @@ class Wxw::StatusReaction < ApplicationRecord
   before_save :record_arrival, if: -> { will_save_change_to_favourite_id? && favourite_id }
   after_save :count_arrival, if: -> { saved_change_to_favourite_id? && favourite_id }
 
-  def key
-    name || HEART
-  end
-
   def retire!
     update!(favourite: nil, status_id: nil, reacted_at: nil, name: nil, custom_emoji_id: nil,
             payload: nil, inboxes: [], expires_at: 7.days.from_now)
@@ -190,6 +183,8 @@ class Wxw::StatusReaction < ApplicationRecord
   end
 
   def count_arrival
-    Wxw::StatusReactionCount.change(status_id, account, from: previous_key, to: key, emoji_id: custom_emoji_id, from_emoji_id: previous_emoji_id) if previous_key != key
+    if previous_key != name || (account.local? && name.nil?)
+      Wxw::StatusReactionCount.change(status_id, account, from: previous_key, to: name, emoji_id: custom_emoji_id, from_emoji_id: previous_emoji_id)
+    end
   end
 end

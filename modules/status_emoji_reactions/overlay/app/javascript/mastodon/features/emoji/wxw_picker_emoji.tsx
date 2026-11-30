@@ -14,6 +14,11 @@ import { PickerImage } from './wxw_picker_image';
 const drawings: Record<string, string> = artwork;
 let englishNames: Promise<Map<string, string>> | undefined;
 
+export function nativePickerName(code: string) {
+  const presented = code + '\uFE0F';
+  return drawings[presented] ? presented : code;
+}
+
 function loadEnglishNames() {
   englishNames ??= fetch(englishDataUrl)
     .then(async (response) => {

@@ -87,7 +87,7 @@ class Wxw::ReactionBroadcastWorker
     own = reactions.find { |row| row.delete(:me) }&.fetch(:name)
     missing = names.map { |name| Wxw::StatusReaction.public_name(name) } - reactions.pluck(:name)
     missing.each { |name| reactions << { name: name, count: 0 } }
-    { status_id: status_id.to_s, name: own, reactions: reactions, seq: snapshot.fetch(:seq) }.compact
+    { status_id: status_id.to_s, name: own, reactions: reactions, seq: snapshot.fetch(:seq), legacy_favourite: snapshot[:legacy_favourite] }.compact
   end
 
   def self.notify(status_id, account, rows)

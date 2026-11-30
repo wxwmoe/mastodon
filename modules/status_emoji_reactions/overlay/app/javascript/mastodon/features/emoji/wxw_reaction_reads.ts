@@ -4,6 +4,7 @@ interface Choice {
   own: string | null;
   revision: number;
   seq?: string;
+  legacy_favourite?: true;
   reactions?: { name: string; count: number; url?: string; static_url?: string; match?: true }[];
 }
 
@@ -17,7 +18,7 @@ const pending = new Set<Read>();
 const requests = new WeakMap<object, Read>();
 const snapshots = new WeakMap<object, Read>();
 
-export function confirmReaction(id: string, own: string | null, receipt?: Pick<Choice, 'seq' | 'reactions'>) {
+export function confirmReaction(id: string, own: string | null, receipt?: Pick<Choice, 'seq' | 'reactions' | 'legacy_favourite'>) {
   // An echo still confirms the selection against reads that started before it.
   const choice = { own, revision: ++revision, ...receipt };
   for (const read of pending) {

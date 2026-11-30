@@ -442,8 +442,8 @@
 +        case 'wxw.reactions': {
 +          if (reactionBarVisibility === 'never') break;
 +          // @ts-expect-error
-+          const { status_id, name, reactions, seq } = JSON.parse(data.payload);
-+          dispatch(receiveOwnReaction(status_id, name ?? null, { reactions, seq }));
++          const { status_id, name, reactions, seq, legacy_favourite } = JSON.parse(data.payload);
++          dispatch(receiveOwnReaction(status_id, name ?? null, { reactions, seq, legacy_favourite }));
 +          break;
 +        }
          case 'announcement.delete':

@@ -81,12 +81,12 @@ describe('best effort reactions', () => {
     expect(old).toEqual(state);
     const changed = update(update(old, [row('cat', 0)], '24'), [row('dog', 1)], '22');
     const middle = importReactionStatus(changed, full('23', [{ name: 'cat', count: 2 }, { name: 'dog', count: 1 }], 6));
-    expect(middle.get('favourites_count')).toBe(4);
+    expect(middle.get('favourites_count')).toBe(6);
     expect(middle.get('wxw_reactions').toJS()).toEqual([{ name: 'dog', count: 1 }]);
     expect(update(middle, [row('cat', 2)], '23')).toEqual(middle);
-    expect(importReactionStatus(middle, full('20', [], 3))).toEqual(middle);
+    expect(importReactionStatus(middle, full('20', [], 3))).toEqual(middle.set('favourites_count', 3));
     const next = reduceReactionStatus(middle, { type: 'WXW_REACTION_SNAPSHOT', snapshot: { seq: '25', reactions: [] } });
-    expect(next.get('favourites_count')).toBe(3);
+    expect(next.get('favourites_count')).toBe(6);
     expect(next.has('wxw_reaction_updates')).toBe(false);
     expect(update(next, [row('dog', 1)], '24')).toEqual(next);
   });
@@ -167,7 +167,7 @@ describe('best effort reactions', () => {
     expect(rows(state)).toEqual([{ name: '🎉', count: 3, me: true }, { ...cat, count: 1, me: false }]);
     state = own(own(state, null), null);
     expect(rows(state)).toEqual([{ name: '🎉', count: 2, me: false }, { ...cat, count: 1, me: false }]);
-    expect(state.get('favourites_count')).toBe(3);
+    expect(state.get('favourites_count')).toBe(2);
   });
 
   it('rolls back a failed change while keeping an earlier confirmed personal vote', () => {
@@ -192,9 +192,9 @@ describe('best effort reactions', () => {
     expect(rows(state)).toEqual([{ name: '❤️', count: 1, me: false }, { name: '🎉', count: 6, me: true }]);
   });
 
-  it('applies changes relative to the native total and preserves selection across shared imports', () => {
+  it('reads the native total from Status and preserves selection across shared imports', () => {
     const changed = update(initial(), [{ name: '❤️', count: 7 }, { name: 'cat', count: 2, url: '/cat.gif', static_url: '/cat.png' }]);
-    expect(changed.get('favourites_count')).toBe(27);
+    expect(changed.get('favourites_count')).toBe(20);
     expect(changed.get('wxw_reactions').toJS()).toEqual([
       { name: '❤️', count: 7, me: true },
       { name: 'cat', count: 2, url: '/cat.gif', static_url: '/cat.png' },
@@ -206,7 +206,7 @@ describe('best effort reactions', () => {
     const personal = reduceReactionStatus(fresh, { type: 'WXW_REACTION_PERSONAL_CHANGED', own: null });
     expect(personal.get('favourited')).toBe(false);
     expect(personal.get('favourites_count')).toBe(31);
-    expect(update(personal, [{ name: '❤️', count: 0 }]).get('favourites_count')).toBe(28);
+    expect(update(personal, [{ name: '❤️', count: 0 }]).get('favourites_count')).toBe(31);
   });
 
   it('clears selection on an authenticated empty snapshot and leaves native fields when the extension is unavailable', () => {
@@ -230,7 +230,7 @@ describe('best effort reactions', () => {
       { ...existing, count: 1 }, { name: '+1', count: 1 },
       { name: '1️⃣', count: 1 }, { name: '👍🏽', count: 1 },
     ]));
-    expect(changed.get('favourites_count')).toBe(4);
+    expect(changed.get('favourites_count')).toBe(3);
   });
 
   it('overwrites missed or duplicate updates and keeps pre-module likes out of the rows', () => {
@@ -240,6 +240,38 @@ describe('best effort reactions', () => {
     const legacy = reduceReactionStatus(once, { type: 'WXW_REACTION_SNAPSHOT', personal: true, snapshot: { reactions: [], legacy_favourite: true } });
     expect(legacy.get('favourited')).toBe(true);
     expect(legacy.get('wxw_reactions').size).toBe(0);
+    expect(legacy.get('wxw_own_reaction')).toBeNull();
+    const withdrawn = importReactionStatus(legacy, fromJS({ id: '1', favourited: false }));
+    expect(withdrawn.get('favourited')).toBe(false);
+    expect(withdrawn.has('wxw_legacy_favourite')).toBe(false);
+  });
+
+  it('distinguishes a plain favourite from selecting a heart or withdrawing, in either stream order', () => {
+    const full = (seq, plain, count = 0) => fromJS({
+      id: '1', favourites_count: 7, favourited: plain, wxw_legacy_favourite: plain,
+      wxw_reaction_seq: seq, wxw_reactions: count ? [{ name: '❤️', count }] : [],
+    });
+    const personal = (status, own, seq, reactions, plain = false) => reduceReactionStatus(status, {
+      type: 'WXW_REACTION_PERSONAL_CHANGED', own, seq, reactions, legacy_favourite: plain || undefined,
+    });
+    const rows = status => selectReactionRows(fromJS({ statuses: { '1': status } }), '1');
+    for (const publicFirst of [true, false]) {
+      const start = importReactionStatus(undefined, full('10', false));
+      const plain = personal(start, null, '12', [], true);
+      expect(plain.get('favourited')).toBe(true);
+      expect(plain.get('wxw_own_reaction')).toBeNull();
+      expect(rows(importReactionStatus(plain, full('11', false)))).toEqual([]);
+      expect(importReactionStatus(plain, full('11', false)).get('favourited')).toBe(true);
+      const count = [{ name: '❤️', count: 2 }];
+      const select = state => personal(state, '❤️', '14', count);
+      const heart = publicFirst ? select(update(plain, count, '15')) : update(select(plain), count, '15');
+      expect(rows(heart)).toEqual([{ name: '❤️', count: 2, me: true }]);
+      expect(hasReactionRow(rows(heart))).toBe(false);
+      const withdrawn = personal(heart, null, '16', [{ name: '❤️', count: 1 }]);
+      expect(withdrawn.get('favourited')).toBe(false);
+      expect(rows(withdrawn)).toEqual([{ name: '❤️', count: 1, me: false }]);
+      expect(withdrawn.get('favourites_count')).toBe(7);
+    }
   });
 });
 

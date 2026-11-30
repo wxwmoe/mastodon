@@ -45,19 +45,21 @@ RSpec.describe Wxw::ReactionRecoveryWorker do
     recover
     status = Status.find_by!(uri: target)
     expect(requests.size).to eq(1)
-    expect(Wxw::StatusReaction.snapshots([status.id]).fetch(status.id).fetch(:reactions).pluck(:name)).to contain_exactly('🍮', '❤️')
+    expect(Wxw::StatusReaction.snapshots([status.id]).dig(status.id, :reactions)).to eq([{ name: '🍮', count: 1 }])
+    expect(status.favourites.count).to eq(2)
     expect(Status.where(reblog: status)).to be_empty
     expect(pending).to be_empty
   end
 
-  it 'recovers the original but only counts a heart for an unknown shortcode without artwork' do
+  it 'recovers an ordinary favourite for an unknown shortcode without artwork' do
     Fabricate(:follow, account: bob_follower, target_account: reactor)
     deliver(activity(key: ':internal:'))
     expect(pending.count).to eq(1)
     serve
     recover
     status = Status.find_by!(uri: target)
-    expect(Wxw::StatusReaction.snapshots([status.id]).dig(status.id, :reactions)).to eq([{ name: '❤️', count: 1 }])
+    expect(Wxw::StatusReaction.snapshots([status.id]).dig(status.id, :reactions)).to be_empty
+    expect(status.favourites.sole.wxw_status_reaction.activity_uri).to eq(activity.fetch('id'))
     expect(a_request(:get, %r{https://peer\.example/})).not_to have_been_made
   end
 

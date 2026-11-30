@@ -13,9 +13,9 @@ class Wxw::StatusReactionService < BaseService
 
       name, emoji = resolve_local(value, status) if value
       previous = favourite&.wxw_status_reaction
-      return favourite if favourite && (previous&.key || Wxw::StatusReaction::HEART) == (name || Wxw::StatusReaction::HEART)
+      return favourite if favourite && previous&.name == name
 
-      previous_key = previous&.key
+      previous_key = previous&.name
       previous_emoji_id = previous&.custom_emoji_id
       delivery_keys = []
       if favourite
@@ -42,7 +42,7 @@ class Wxw::StatusReactionService < BaseService
       return unless favourite
       reaction = favourite.wxw_status_reaction
       return if expected && expected != [favourite.id.to_s, reaction&.activity_uri]
-      return if expected_key && expected_key != (reaction&.name || Wxw::StatusReaction::HEART)
+      return if expected_key && expected_key != reaction&.name
       Wxw::ReactionDelivery.wake_after_commit(deliver(favourite, reaction, undo: true))
       favourite.destroy!
       favourite
@@ -65,10 +65,10 @@ class Wxw::StatusReactionService < BaseService
       supersede_pending(account, target_uri) if row.new_record?
       favourite = Favourite.find_by(account: account, status: status)
       previous = favourite&.wxw_status_reaction
-      previous_key = previous&.key
+      previous_key = previous&.name
       previous_emoji_id = previous&.custom_emoji_id
       if favourite
-        favourite.touch if previous_key != (name || Wxw::StatusReaction::HEART)
+        favourite.touch if previous_key != name
         previous&.retire!
       else
         favourite = create_favourite(account, status)
@@ -168,18 +168,26 @@ class Wxw::StatusReactionService < BaseService
     name = ":#{code}@#{account.domain}:"
     return [nil, nil] if DomainBlock.reject_media?(account.domain)
     emoji = CustomEmoji.find_by(shortcode: code, domain: account.domain)
-    tag = remote_emoji_tag(tags, ":#{code}:")
-    return [nil, nil] unless emoji || tag
+    return [nil, nil] if emoji&.disabled?
 
-    if tag
-      parser = ActivityPub::Parser::CustomEmojiParser.new(tag)
-      emoji ||= CustomEmoji.new(shortcode: code, domain: account.domain, uri: parser.uri)
-      if emoji.new_record? || emoji.image_remote_url != parser.image_remote_url
-        emoji.image_remote_url = parser.image_remote_url
-        emoji.save
-      end
+    tag = remote_emoji_tag(tags, ":#{code}:")
+    parser = ActivityPub::Parser::CustomEmojiParser.new(tag) if tag
+    url = parser&.image_remote_url || emoji&.image_remote_url
+    if url.present? && (!emoji&.image_file_name? || emoji.image_remote_url != url)
+      emoji ||= CustomEmoji.new(shortcode: code, domain: account.domain, uri: parser&.uri)
+      emoji.image_remote_url = url
+      # Keep a cached original, including one saved concurrently by another Like.
+      emoji = CustomEmoji.find_by(shortcode: code, domain: account.domain) unless save_remote_emoji(emoji)
     end
-    [name, emoji&.persisted? ? emoji : nil]
+    return [nil, nil] unless emoji&.image_file_name? && !emoji.disabled?
+
+    [name, emoji]
+  end
+
+  def save_remote_emoji(emoji)
+    CustomEmoji.transaction(requires_new: true) { emoji.save }
+  rescue ActiveRecord::RecordNotUnique
+    false
   end
 
   def federated_unicode?(value)

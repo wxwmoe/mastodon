@@ -131,7 +131,7 @@ RSpec.describe 'Status emoji reactions' do
     expect(StatusCacheHydrator.new(boost.reload).hydrate(user.account).dig(:reblog, :wxw_reactions)).to be_empty
   end
 
-  it 'publishes absolute counts for a native favourite, a switch and a withdrawal' do
+  it 'publishes counts only for the explicit reaction on a switch from a native favourite and a withdrawal' do
     changes = []
     allow(Wxw::ReactionBroadcastWorker).to receive(:notify) do |_id, _account, rows|
       changes << rows.to_h { |name, _amount, count, _stamp, _emoji| [name, count] }
@@ -139,7 +139,7 @@ RSpec.describe 'Status emoji reactions' do
     post "/api/v1/statuses/#{status.id}/favourite", headers: headers
     put named('🍮'), headers: headers
     delete named('🍮'), headers: headers
-    expect(changes).to eq([{ '❤' => 1 }, { '❤' => 0, '🍮' => 1 }, { '🍮' => 0 }])
+    expect(changes).to eq([{}, { '🍮' => 1 }, { '🍮' => 0 }])
   end
 
   it 'leaves old native favourites outside the reaction counts and can still withdraw them' do
@@ -150,6 +150,8 @@ RSpec.describe 'Status emoji reactions' do
     get path, headers: headers
     expect(response.parsed_body).to include('reactions' => [], 'legacy_favourite' => true)
     delete named('❤️'), headers: headers
+    expect(status.favourites.reload.sole).to eq(fav)
+    post "/api/v1/statuses/#{status.id}/unfavourite", headers: headers
     expect(status.favourites.reload).to be_empty
     expect(Wxw::StatusReactionCount.where(status_id: status.id)).to be_empty
   end
@@ -218,13 +220,13 @@ RSpec.describe 'Status emoji reactions' do
     expect(LocalNotificationWorker).to have_received(:perform_async).with(status.account_id, replacement.activity_id, 'Favourite', 'favourite').once
   end
 
-  it 'returns reactions in arrival order across native favourites and local and federated switches' do
+  it 'returns explicit reactions in arrival order across local and federated switches' do
     remote = Fabricate(:remote_account)
     target = ActivityPub::TagManager.instance.uri_for(status)
     receive = ->(id, emoji) { Wxw::StatusReactionService.new.receive(remote, status, "#{remote.uri}/likes/#{id}", emoji, [], target_uri: target) }
     start = Time.current
     travel_to(start) { put named('🎉'), headers: headers }
-    travel_to(start + 1.second) { FavouriteService.new.call(Fabricate(:account), status) }
+    travel_to(start + 1.second) { Wxw::StatusReactionService.new.set(Fabricate(:account), status, '❤️') }
     travel_to(start + 2.seconds) { receive.call(1, '🍮') }
     travel_to(start + 3.seconds) { put named('👍'), headers: headers }
     get path, headers: headers
@@ -277,15 +279,16 @@ RSpec.describe 'Status emoji reactions' do
     expect(group.fetch('wxw_reactions')).to eq(user.account_id.to_s => art, remote.id.to_s => { 'name' => '🎉' }, heart_sender.id.to_s => { 'name' => '❤️' })
   end
 
-  it 'combines plain favourites with explicit hearts, and protects private lists' do
+  it 'lists only explicit heart voters, including for the unqualified Unicode spelling, and protects private lists' do
     FavouriteService.new.call(Fabricate(:account), status)
     put named('❤️'), headers: headers
     post '/api/v1/wxw/statuses/reactions', params: [status.id.to_s], headers: headers, as: :json
-    expect(response.parsed_body.fetch(status.id.to_s).fetch('reactions')).to contain_exactly(include('name' => '❤️', 'count' => 2))
-    get "#{named('❤️')}/accounts", params: { limit: 1 }, headers: headers
-    expect(response.parsed_body.fetch('accounts').size).to eq(1)
+    expect(response.parsed_body.fetch(status.id.to_s).fetch('reactions')).to eq([{ 'name' => '❤️', 'count' => 1, 'me' => true }])
+    expect(status.reload.favourites_count).to eq(2)
+    get "#{named('❤')}/accounts", headers: headers
+    expect(response.parsed_body.fetch('accounts').pluck('id')).to eq([user.account_id.to_s])
     expect(response.parsed_body).not_to have_key('count')
-    expect(response.parsed_body.fetch('next_max_id')).to be_present
+    expect(response.parsed_body.fetch('next_max_id')).to be_nil
     status.update!(visibility: :direct)
     get "#{named('❤')}/accounts"
     expect(response).to have_http_status(:not_found)
@@ -360,14 +363,20 @@ RSpec.describe 'Status emoji reactions' do
     expect(response.parsed_body.fetch('next_max_id')).to be_nil
   end
 
-  it 'counts native favourites and resolves a boost to the original snapshot' do
+  it 'resolves ordinary likes and explicit hearts on a boost to one native favourite on the original' do
     boost = Fabricate(:status, reblog: status, account: Fabricate(:account))
     post "/api/v1/statuses/#{status.id}/favourite", headers: headers
+    expect(response.parsed_body).to include('favourites_count' => 1, 'favourited' => true, 'wxw_reactions' => [], 'wxw_legacy_favourite' => true)
     get "/api/v1/wxw/statuses/#{boost.id}/reactions", headers: headers
     first = response.parsed_body
-    expect(first).to include('reactions' => [{ 'name' => '❤️', 'me' => true, 'count' => 1 }])
+    expect(first).to include('reactions' => [], 'legacy_favourite' => true)
     post '/api/v1/wxw/statuses/reactions', params: [boost.id.to_s, status.id.to_s], as: :json, headers: headers
     expect(response.parsed_body.fetch(status.id.to_s).except('seq')).to eq(first.except('seq'))
+    put named('❤'), headers: headers
+    put named('❤️'), headers: headers
+    get "/api/v1/statuses/#{status.id}", headers: headers
+    expect(response.parsed_body).to include('favourites_count' => 1, 'favourited' => true, 'wxw_reactions' => [{ 'name' => '❤️', 'count' => 1, 'me' => true }])
+    expect(response.parsed_body).not_to have_key('wxw_legacy_favourite')
     UnfavouriteWorker.new.perform(user.account.id, status.id)
     get path, headers: headers
     expect(response.parsed_body).to include('reactions' => [])

@@ -5,7 +5,7 @@ create_table "wxw_status_reactions", force: :cascade do |t|
   t.bigint :status_id
   t.datetime :reacted_at
   t.datetime :expires_at
-  t.index "status_id, (COALESCE(name, '❤')), reacted_at, id", where: "favourite_id IS NOT NULL", name: "index_wxw_reactions_on_status_name_arrival"
+  t.index [:status_id, :name, :reacted_at, :id], where: "favourite_id IS NOT NULL AND name IS NOT NULL", name: "index_wxw_reactions_on_named_arrival"
   t.index [:expires_at, :id], where: "expires_at IS NOT NULL"
   t.string :name
   t.jsonb :payload

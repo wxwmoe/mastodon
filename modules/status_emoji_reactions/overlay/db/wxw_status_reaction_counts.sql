@@ -24,11 +24,12 @@ $$;
 -- status_id themselves and update the counts after the native favourite stats.
 CREATE OR REPLACE FUNCTION wxw_retire_deleted_reaction() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+  IF OLD.name IS NOT NULL THEN
+    PERFORM wxw_adjust_reaction_count(OLD.status_id, OLD.name, -1);
+  END IF;
   IF TG_OP = 'DELETE' THEN
-    PERFORM wxw_adjust_reaction_count(OLD.status_id, COALESCE(OLD.name, '❤'), -1);
     RETURN OLD;
   END IF;
-  PERFORM wxw_adjust_reaction_count(OLD.status_id, COALESCE(OLD.name, '❤'), -1);
   NEW.status_id := NULL;
   NEW.reacted_at := NULL;
   NEW.custom_emoji_id := NULL;
@@ -39,9 +40,9 @@ BEGIN
   RETURN NEW;
 END;
 $$;
-CREATE TRIGGER wxw_dropped_favourite BEFORE UPDATE OF favourite_id ON wxw_status_reactions
+CREATE OR REPLACE TRIGGER wxw_dropped_favourite BEFORE UPDATE OF favourite_id ON wxw_status_reactions
 FOR EACH ROW WHEN (OLD.favourite_id IS NOT NULL AND NEW.favourite_id IS NULL AND NEW.status_id IS NOT NULL)
 EXECUTE FUNCTION wxw_retire_deleted_reaction();
-CREATE TRIGGER wxw_dropped_reaction BEFORE DELETE ON wxw_status_reactions
+CREATE OR REPLACE TRIGGER wxw_dropped_reaction BEFORE DELETE ON wxw_status_reactions
 FOR EACH ROW WHEN (OLD.favourite_id IS NOT NULL AND OLD.status_id IS NOT NULL)
 EXECUTE FUNCTION wxw_retire_deleted_reaction();

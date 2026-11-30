@@ -28,7 +28,7 @@ function displayedCount(base, change, projected) {
 // Until the write is confirmed, a public snapshot may fall on either side of it.
 function moveOwnVote(status, after, image) {
   let next = status.get('wxw_own_adjustments', ImmutableMap());
-  const before = status.get('wxw_legacy_favourite') ? null : status.get('wxw_own_reaction');
+  const before = status.get('wxw_own_reaction');
   if (before === after) return next;
   for (const [name, amount] of [[before, -1], [after, 1]]) {
     if (!name) continue;
@@ -58,14 +58,12 @@ export const selectReactionRows = createSelector(
     (state, id) => state.getIn(['statuses', id, 'wxw_reactions']),
     (state, id) => state.getIn(['statuses', id, 'wxw_own_reaction']),
     (state, id) => state.getIn(['statuses', id, 'wxw_pending']),
-    (state, id) => state.getIn(['statuses', id, 'wxw_legacy_favourite']),
     (state, id) => state.getIn(['statuses', id, 'wxw_own_adjustments']),
     (state, id) => !state.getIn(['statuses', id, 'wxw_reactions']) && state.getIn(['statuses', id, 'wxw_reaction_updates']),
   ],
-  (snapshot, own, pending, legacy, confirmed, earlyUpdates) => {
+  (snapshot, own, pending, confirmed, earlyUpdates) => {
     const rows = snapshot?.toJS() ?? (earlyUpdates ? earlyUpdates.valueSeq().map(entry => entry.get('row').toJS()).toArray() : []);
-    const countedOwn = legacy ? null : own;
-    const selected = pending ? pending.getIn(['choice', 'name']) : countedOwn;
+    const selected = pending ? pending.getIn(['choice', 'name']) : own;
     const adjustments = pending ? pending.get('adjustments') : confirmed;
     adjustments?.forEach((entry, name) => {
       const { change, projected, ...image } = entry.toJS();
@@ -148,8 +146,9 @@ export function visibleReactionRows(rows, previousNames, mode, limit, ownWithinL
   return visible;
 }
 
-function selectOwn(status, name) {
-  return status.set('wxw_own_reaction', name).set('favourited', name !== null);
+function selectOwn(status, name, plain = false) {
+  status = plain ? status.set('wxw_legacy_favourite', true) : status.delete('wxw_legacy_favourite');
+  return status.set('wxw_own_reaction', name).set('favourited', plain || name !== null);
 }
 
 const reactionFields = ['wxw_reactions', 'wxw_reaction_seq', 'wxw_legacy_favourite', 'wxw_own_reaction', 'wxw_own_seq', 'wxw_own_revision', 'wxw_own_adjustments', 'wxw_pending', 'wxw_reaction_updates'];
@@ -159,7 +158,6 @@ function applyCounts(status, changes) {
   const baseline = status.get('wxw_reaction_seq');
   let rows;
   let updates = status.get('wxw_reaction_updates', ImmutableMap());
-  let net = 0;
   for (const [change, seq] of changes) {
     const { name, count, url, static_url } = change;
     if (!Number.isSafeInteger(count) || count < 0) continue;
@@ -170,7 +168,6 @@ function applyCounts(status, changes) {
     rows ??= new Map(current.map(row => [row.get('name'), row]));
     if (!status.hasIn(['wxw_own_adjustments', name, 'projected'])) status = status.deleteIn(['wxw_own_adjustments', name]);
     const before = rows.get(name);
-    net += count - (before?.get('count') ?? 0);
     if (!count) rows.delete(name);
     else {
       let row = (before ?? ImmutableMap({ name })).set('count', count);
@@ -182,26 +179,23 @@ function applyCounts(status, changes) {
   }
   if (updates.size) status = status.set('wxw_reaction_updates', updates);
   if (!rows) return status;
-  if (net && status.has('favourites_count')) status = status.update('favourites_count', total => Math.max(0, total + net));
   return status.set('wxw_reactions', List(rows.values()));
 }
 
 function mergeSnapshot(status, rows, seq, legacy, personal, read, previous = status) {
   const prior = previous?.get('wxw_reactions');
   const last = previous?.get('wxw_reaction_seq');
-  if (last && (!seq || BigInt(seq) < BigInt(last))) {
-    if (previous.has('favourites_count')) status = status.set('favourites_count', previous.get('favourites_count'));
-    return status;
-  }
+  if (last && (!seq || BigInt(seq) < BigInt(last))) return status;
 
-  const mine = rows.find(row => row.get('me'))?.get('name') ?? (legacy ? '❤️' : null);
+  const mine = rows.find(row => row.get('me'))?.get('name') ?? null;
   const revision = previous?.get('wxw_own_revision', 0) ?? 0;
   const choice = read?.choice;
   const newChoice = choice && choice.revision > revision ? choice : undefined;
   const confirmed = newChoice ? newChoice.own : previous?.get('wxw_own_reaction');
+  const confirmedPlain = !!(newChoice ? newChoice.legacy_favourite : previous?.get('wxw_legacy_favourite'));
   const changedDuringRead = choice || revision > (read?.start ?? 0);
   const ownSeq = newChoice ? newChoice.seq : previous?.get('wxw_own_seq');
-  const preserveChoice = ownSeq ? !seq || BigInt(seq) < BigInt(ownSeq) : changedDuringRead && confirmed !== mine;
+  const preserveChoice = ownSeq ? !seq || BigInt(seq) < BigInt(ownSeq) : changedDuringRead && (confirmed !== mine || confirmedPlain !== !!legacy);
   const protect = personal ? preserveChoice :
     previous?.get('wxw_own_adjustments')?.size || previous?.getIn(['wxw_pending', 'adjustments'])?.size;
 
@@ -213,25 +207,19 @@ function mergeSnapshot(status, rows, seq, legacy, personal, read, previous = sta
     const protectedNames = new Set([mine, confirmed, ...status.get('wxw_own_adjustments', ImmutableMap()).keys(), ...status.getIn(['wxw_pending', 'adjustments'], ImmutableMap()).keys()]);
     const counts = new Map(prior.map(row => [row.get('name'), { name: row.get('name'), count: 0 }]));
     rows.forEach(row => counts.set(row.get('name'), row.toJS()));
-    if (previous.has('favourites_count')) status = status.set('favourites_count', previous.get('favourites_count'));
     return applyCounts(status, Array.from(counts.values()).filter(row => !protectedNames.has(row.name)).map(row => [row, seq]));
   }
 
-  if (previous === status && prior && seq && status.has('favourites_count')) {
-    const total = values => values.reduce((sum, row) => sum + row.get('count'), 0);
-    status = status.update('favourites_count', n => Math.max(0, n + total(rows) - total(prior)));
-  }
   const updates = previous?.get('wxw_reaction_updates');
   status = status.set('wxw_reactions', rows).delete('wxw_reaction_updates').delete('wxw_own_adjustments');
   if (seq) status = status.set('wxw_reaction_seq', seq);
   if (personal) {
-    status = legacy ? status.set('wxw_legacy_favourite', true) : status.delete('wxw_legacy_favourite');
-    status = selectOwn(status, mine);
+    status = selectOwn(status, mine, legacy);
     if (seq) status = status.set('wxw_own_seq', seq);
     // The first REST result can arrive after a personal event for an unloaded post.
     if (preserveChoice && confirmed !== undefined) {
-      if (ownSeq && !newChoice) status = selectOwn(status, confirmed).set('wxw_own_seq', ownSeq);
-      else status = reduceReactionStatus(status, { type: 'WXW_REACTION_PERSONAL_CHANGED', ...newChoice, own: confirmed, revision: Math.max(revision, choice?.revision ?? 0) });
+      if (ownSeq && !newChoice) status = selectOwn(status, confirmed, confirmedPlain).set('wxw_own_seq', ownSeq);
+      else status = reduceReactionStatus(status, { type: 'WXW_REACTION_PERSONAL_CHANGED', ...newChoice, own: confirmed, legacy_favourite: confirmedPlain, revision: Math.max(revision, choice?.revision ?? 0) });
     }
   }
   if (status.has('wxw_pending')) status = setPending(status, status.getIn(['wxw_pending', 'choice']));
@@ -250,8 +238,9 @@ export function importReactionStatus(previous, status, read) {
   }
   const knownOwn = previous?.get('wxw_own_reaction');
   if (knownOwn !== undefined) {
-    if (List.isList(rows) || !personal || status.get('favourited') === (knownOwn !== null)) status = selectOwn(status, knownOwn);
-    else status = status.delete('wxw_own_reaction');
+    const plain = previous.get('wxw_legacy_favourite', false);
+    if (List.isList(rows) || !personal || status.get('favourited') === (plain || knownOwn !== null)) status = selectOwn(status, knownOwn, plain);
+    else status = status.deleteAll(['wxw_own_reaction', 'wxw_legacy_favourite']);
   }
   return List.isList(rows) ? mergeSnapshot(status, rows, seq, legacy, personal, read, previous) : status;
 }
@@ -275,16 +264,16 @@ export function reduceReactionStatus(status, action) {
         const keepPending = pending && action.own === status.get('wxw_own_reaction') && action.own !== (pending.getIn(['choice', 'name']) ?? null);
         // The private snapshot includes this write. A newer public count already includes it too.
         if (!keepPending) status = status.delete('wxw_pending');
-        status = selectOwn(status.deleteAll(['wxw_legacy_favourite', 'wxw_own_adjustments']), action.own);
+        status = selectOwn(status.delete('wxw_own_adjustments'), action.own, action.legacy_favourite);
         return status.set('wxw_own_seq', action.seq).set('wxw_own_revision', action.revision);
       }
       if (action.revision) status = status.set('wxw_own_revision', action.revision);
       const pending = status.get('wxw_pending');
-      if (!pending && status.get('wxw_own_reaction') === action.own) return status;
+      if (!pending && status.get('wxw_own_reaction') === action.own && !!status.get('wxw_legacy_favourite') === !!action.legacy_favourite) return status;
       const adjustments = pending && (pending.getIn(['choice', 'name']) ?? null) === action.own
         ? pending.get('adjustments')
         : moveOwnVote(status, action.own, fromJS(action.image));
-      status = selectOwn(status.deleteAll(['wxw_pending', 'wxw_legacy_favourite', 'wxw_own_seq']), action.own);
+      status = selectOwn(status.deleteAll(['wxw_pending', 'wxw_own_seq']), action.own, action.legacy_favourite);
       return adjustments.size ? status.set('wxw_own_adjustments', adjustments) : status.delete('wxw_own_adjustments');
     }
     case 'WXW_REACTION_UNAVAILABLE':

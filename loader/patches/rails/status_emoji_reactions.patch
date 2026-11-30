@@ -103,7 +103,7 @@
 +
 +    wxw_lock_favourite_stats
 +    reaction = wxw_status_reaction
-+    @wxw_removed_key = reaction&.key
++    @wxw_removed_key = reaction&.name
 +    @wxw_removed_emoji_id = reaction&.custom_emoji_id
 +    reaction&.retire!
 +  end

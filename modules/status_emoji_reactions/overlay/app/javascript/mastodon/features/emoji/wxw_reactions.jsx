@@ -21,7 +21,7 @@ import SettingsIcon from '@/material-icons/400-24px/settings.svg?react';
 
 import { emojiToUnicodeHex } from './utils';
 import { isCustomReaction, ReactionImage } from './wxw_reaction_image';
-import { NativePickerEmoji } from './wxw_picker_emoji';
+import { NativePickerEmoji, nativePickerName } from './wxw_picker_emoji';
 import { PickerImagesContext } from './wxw_picker_image';
 import { limitTrayRows, mountReactionCategories } from './wxw_reaction_categories';
 import { hasReactionRow, isRemoteReaction, localReactionName, mergeReactionRows, selectReactionRows, visibleReactionRows } from './wxw_reaction_state';
@@ -157,10 +157,9 @@ export function ReactionPicker({ onPick, trigger = undefined, title = undefined,
   const frequentLabel = intl.formatMessage({ id: 'emoji_button.recent', defaultMessage: 'Frequently used' });
   const catalog = useSelector((state) => state.emojis.custom);
   const handlePick = (emoji) => {
-    const name = emoji.custom ? emoji.id : (emoji.native === '❤' ? '❤️' : emoji.native);
     const asset = emoji.custom && catalog[emoji.id];
     const row = emoji.wxwRow || {
-      name,
+      name: emoji.custom ? emoji.id : nativePickerName(emoji.native),
       url: asset?.url,
       static_url: asset?.static_url,
     };
@@ -214,7 +213,7 @@ function FavouriteTrayTrigger({ id, children }) {
   const intl = useIntl();
   const dispatch = useDispatch();
   const own = useSelector(state => state.getIn(['statuses', id, 'wxw_own_reaction']));
-  const removeHeart = useSelector(state => own === '❤️' && (state.getIn(['statuses', id, 'wxw_legacy_favourite']) || !hasReactionRow(selectReactionRows(state, id))));
+  const removeHeart = useSelector(state => own === '❤️' && !hasReactionRow(selectReactionRows(state, id)));
   if (removeHeart) {
     return cloneElement(children, {
       onClick: () => dispatch(updateReaction(id, { name: own }, true)).catch(error => dispatch(showAlertForError(error))),
