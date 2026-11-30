@@ -15,7 +15,7 @@
 +    return html_aware_format(account.note, account.local?) unless formatter
 +
 +    html = formatter.to_s
-+    federation ? Wxw::FederationHtml.format(html) : html
++    federation ? Wxw::FederationHtml.format(html, preserve_ruby: account.wxw_bio_format == 'mfm') : html
    end
 --- a/app/serializers/activitypub/actor_serializer.rb
 +++ b/app/serializers/activitypub/actor_serializer.rb

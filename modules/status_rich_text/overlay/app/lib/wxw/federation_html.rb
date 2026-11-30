@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class Wxw::FederationHtml
-  def self.format(html)
+  def self.format(html, preserve_ruby: false)
     return html unless html.match?(/<(?:pre|ruby|a)[\s>]/i)
 
     fragment = Nokogiri::HTML5.fragment(html)
@@ -20,7 +20,7 @@ class Wxw::FederationHtml
     end
 
     fragment.css('ruby').reverse_each do |ruby|
-      next if simple_ruby?(ruby)
+      next if preserve_ruby || simple_ruby?(ruby)
 
       # Misskey's ruby conversion can discard spaced or unmatched bases.
       # Keep complex annotations readable without relying on that parser.

@@ -75,6 +75,18 @@ RSpec.describe 'MFM posts and incoming activities', :aggregate_failures do
     expect(source_for(status)).to include(text: original, content_type: mime)
   end
 
+  it 'federates blur as italics and preserves the interactive blur on the web' do
+    source = 'Before $[blur **answer**] after'
+    status = publish(source)
+    web = Nokogiri::HTML5.fragment(response.parsed_body[:content])
+    expect(web.at_css('.wxw-mfm-blur strong')&.text).to eq 'answer'
+
+    object = note(status)
+    expect(object['content']).to eq 'Before <i><strong>answer</strong></i> after'
+    expect(object.dig('contentMap', 'en')).to eq object['content']
+    expect(object['source']).to eq('content' => source, 'mediaType' => mime)
+  end
+
   it 'returns the latest source on direct Note fetch and on Update' do
     status = publish(original)
     change(status, { status: edited })
@@ -116,11 +128,11 @@ RSpec.describe 'MFM posts and incoming activities', :aggregate_failures do
 
   it 'exposes portable layout, colors and sizes in both REST and federated HTML' do
     status = publish("<center>$[x3 $[fg.color=12345678 **Color**]]</center>\n$[bg.color=abcd Back] $[border.color=a0f Edge]\n```js\nlet x\n```")
-    [response.parsed_body[:content], note(status).fetch('content')].each do |content|
+    [[response.parsed_body[:content], 'span', 'span'], [note(status).fetch('content'), 'b', 'i']].each do |content, zoom, effect|
       html = Nokogiri::HTML5.fragment(content)
-      expect(html.at_css('div[style="text-align: center;"] span[style="font-size: 400%;"] span[style="color: #12345678;"] strong').text).to eq 'Color'
-      expect(html.at_css('span[style="background-color: #abcd;"]').text).to eq 'Back'
-      expect(html.at_css('span[style*="border-color: #a0f;"]').text).to eq 'Edge'
+      expect(html.at_css(%(div[style="text-align: center;"] #{zoom}[style="font-size: 400%;"] #{effect}[style*="color: #12345678;"] strong)).text).to eq 'Color'
+      expect(html.at_css(%(#{effect}[style*="background-color: #abcd;"])).text).to eq 'Back'
+      expect(html.at_css(%(#{effect}[style*="border-color: #a0f;"])).text).to eq 'Edge'
       expect(html.at_css('pre code').text).to eq 'let x'
       expect(content).to_not match(/wxw-mfm-(?:center|x[234]|fg|bg|border|code)/)
     end

@@ -5,7 +5,7 @@ require 'rails_helper'
 RSpec.describe 'Misskey profiles', :aggregate_failures do
   include_context 'with API authentication', oauth_scopes: 'read:accounts write:accounts'
 
-  let(:source) { '$[spin **Hello**] :wave::wave:' }
+  let(:source) { '$[spin **Hello**] $[ruby **東京** とう きょう] :wave::wave:' }
   let(:name) { ':cat::cat: :missing:' }
   let(:uri) { 'https://peer.example/users/alice' }
 
@@ -21,7 +21,8 @@ RSpec.describe 'Misskey profiles', :aggregate_failures do
     update = serialized_record_json(user.account.reload, ActivityPub::UpdateActorSerializer, adapter: ActivityPub::Adapter)
     [actor, update.fetch('object')].each do |record|
       expect(record).to include('name' => "\u200B:cat:\u200B:cat:\u200B :missing:", 'preferredUsername' => user.account.username, '_misskey_summary' => source)
-      expect(record.fetch('summary')).to include('<strong>Hello</strong>')
+      expect(record.fetch('summary')).to include('<i><strong>Hello</strong></i>')
+      expect(record.fetch('summary')).to include('<ruby><strong>東京</strong><rp>(</rp><rt>とう きょう</rt><rp>)</rp></ruby>')
       expect(record.fetch('summary')).not_to include('wxw-mfm-')
       expect(record.fetch('tag').pluck('name')).to contain_exactly(':cat:', ':wave:')
       expect(CustomEmoji.from_text(record.fetch('name')).map(&:shortcode)).to eq(['cat'])

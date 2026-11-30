@@ -3,9 +3,10 @@
 class Wxw::MisskeyMfm::Formatter < TextFormatter
   BLOCKS = %i(quote center block_code math_block search).freeze
   LINKS = %i(link url).freeze
-  OTHER_FUNCTIONS = %w(ruby unixtime clickable).freeze
-  EFFECTS = %w(jelly tada jump bounce spin shake twitch rainbow sparkle flip font blur rotate position scale fg bg border x2 x3 x4).freeze
+  OTHER_FUNCTIONS = %w(ruby unixtime).freeze
   MOTION = %w(jelly tada jump bounce spin shake twitch rainbow).freeze
+  ITALIC_FALLBACKS = (MOTION + %w(sparkle blur flip rotate position scale clickable)).freeze
+  EFFECTS = (ITALIC_FALLBACKS + %w(font fg bg border x2 x3 x4)).freeze
   FONTS = %w(serif monospace cursive fantasy emoji math).freeze
   BORDERS = %w(hidden dotted dashed solid double groove ridge inset outset).freeze
   ELEMENTS = { bold: 'strong', italic: 'em', strike: 'del', small: 'small', center: 'div', quote: 'blockquote' }.freeze
@@ -126,6 +127,11 @@ class Wxw::MisskeyMfm::Formatter < TextFormatter
     return ruby_content(node, entities) if node.type == :function && node.value == 'ruby'
     return zoom_content(node, entities) if node.type == :function && %w(x2 x3 x4).include?(node.value)
 
+    if entities && options[:federation]
+      return federated_italic('em', node) if node.type == :italic
+      return federated_italic('i', node) if node.type == :tada || (node.type == :function && ITALIC_FALLBACKS.include?(node.value))
+    end
+
     content = render(node.children, entities: entities)
     if (element = ELEMENTS[node.type])
       content = content.delete_prefix('<br>').delete_suffix('<br>') if node.type == :center
@@ -141,7 +147,10 @@ class Wxw::MisskeyMfm::Formatter < TextFormatter
       shortcode = line_text(node.value)
       entities && options[:federation] ? "\u200B#{shortcode}\u200B" : shortcode
     when :plain then wrap('span', line_text(node.value), marker('plain'))
-    when :code, :math_inline, :math_block then wrap('code', ERB::Util.h(node.value))
+    when :code, :math_inline then wrap('code', ERB::Util.h(node.value))
+    when :math_block
+      code = wrap('code', ERB::Util.h(node.value))
+      entities && options[:federation] ? wrap('pre', code) : code
     when :block_code
       lang = node.args['lang'].presence
       wrap('pre', wrap('code', ERB::Util.h(node.value), 'class' => ("language-#{lang}" if lang)))
@@ -175,9 +184,26 @@ class Wxw::MisskeyMfm::Formatter < TextFormatter
     size = { 'x2' => 200, 'x3' => 400, 'x4' => 600 }.fetch(node.value)
     size = (size / 2) + 50 if level == 1
     size = 100 if level >= 2
-    wrap('span', body, 'style' => "font-size: #{size}%;")
+    wrap(entities && options[:federation] ? 'b' : 'span', body, 'style' => "font-size: #{size}%;")
   ensure
     @zoom_depth = level
+  end
+
+  def federated_italic(tag, node)
+    previous = @federated_italic
+    @federated_italic = true
+    wrap(tag, render(node.children))
+  ensure
+    @federated_italic = previous
+  end
+
+  def styled_effect(body, style, attributes = {})
+    if options[:federation]
+      style = "#{style} font-style: normal;" unless @federated_italic
+      wrap('i', body, 'style' => style)
+    else
+      wrap('span', body, attributes.merge('style' => style))
+    end
   end
 
   def ruby_content(node, entities)
@@ -193,7 +219,9 @@ class Wxw::MisskeyMfm::Formatter < TextFormatter
     end
     return render(node.children, entities: entities) if reading.blank?
 
-    wrap('ruby', base + wrap('rt', line_text(reading)))
+    annotation = wrap('rt', line_text(reading))
+    annotation = "<rp>(</rp>#{annotation}<rp>)</rp>" if entities && options[:federation]
+    wrap('ruby', base + annotation)
   end
 
   def time_content(node, content)
@@ -243,13 +271,13 @@ class Wxw::MisskeyMfm::Formatter < TextFormatter
     when 'font'
       family = FONTS.find { |f| args[f] }
       return body unless family
-      return wrap('span', body, 'style' => "font-family: #{family};") if Sanitize::RichTextStyles::KEYWORDS.fetch('font-family').include?(family)
+      return styled_effect(body, "font-family: #{family};") if Sanitize::RichTextStyles::KEYWORDS.fetch('font-family').include?(family)
 
       attrs['font'] = family
       style = "font-family: #{family == 'math' ? 'serif' : 'sans-serif'}"
     when 'fg', 'bg'
       property = name == 'fg' ? 'color' : 'background-color'
-      return wrap('span', body, 'style' => "#{property}: #{color(args['color'], '#f00')};")
+      return styled_effect(body, "#{property}: #{color(args['color'], '#f00')};")
     when 'border'
       border = BORDERS.include?(args['style']) ? args['style'] : 'solid'
       portable = Sanitize::RichTextStyles::KEYWORDS.fetch('border-style').include?(border)
@@ -266,7 +294,8 @@ class Wxw::MisskeyMfm::Formatter < TextFormatter
       attrs['deg'] = number(args['deg'], 90, -3600..3600)
     end
     attributes = name == 'border' && attrs.empty? ? {} : marker(name, attrs)
-    attributes['style'] = Sanitize::RichTextStyles.sanitize(style).presence if style
+    return styled_effect(body, Sanitize::RichTextStyles.sanitize(style), attributes) if style
+
     wrap('span', body, attributes)
   end
 end

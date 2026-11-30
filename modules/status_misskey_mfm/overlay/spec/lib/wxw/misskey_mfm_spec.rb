@@ -75,6 +75,37 @@ RSpec.describe Wxw::MisskeyMfm do
     expect(html.at_css('code').text).to eq 'x+y'
   end
 
+  it 'preserves block math and ruby fallback punctuation in federated HTML', :aggregate_failures do
+    source = "\\(inline\\)\n\\[\nx < y\n  z & w\n\\]\n$[ruby **東京** とう きょう]"
+    formatter = mfm(source, enhanced: false, federation: true)
+    html = Nokogiri::HTML5.fragment(formatter.to_s)
+
+    expect(html.css('code').map(&:text)).to eq ['inline', "x < y\n  z & w"]
+    expect(html.css('pre > code').map(&:text)).to eq ["x < y\n  z & w"]
+    expect(html.at_css('ruby').inner_html).to eq '<strong>東京</strong><rp>(</rp><rt>とう きょう</rt><rp>)</rp>'
+    expect(formatter.plain_text).to eq mfm(source).plain_text
+  end
+
+  it 'federates effects without portable styles as italics and preserves their children' do
+    effects = %w(jelly tada jump bounce spin shake twitch rainbow sparkle blur flip rotate scale position clickable)
+    source = effects.map { |name| "$[#{name} **#{name}**]" }.join(' ')
+    html = Nokogiri::HTML5.fragment(mfm("#{source} ***shorthand***", enhanced: false, federation: true).to_s)
+
+    expect(html.css('i > strong').map(&:text)).to eq effects
+    expect(html.css('i').map(&:text)).to eq effects + ['shorthand']
+  end
+
+  it 'resets only the italics introduced by a styled federated fallback' do
+    source = '<i>$[fg.color=f09 first]</i> $[blur $[border second]] $[font.serif third] $[bg.color=abc <i>fourth</i>]'
+    html = Nokogiri::HTML5.fragment(mfm(source, enhanced: false, federation: true).to_s)
+
+    expect(html.at_css('em > i')['style']).to eq 'color: #f09;'
+    expect(html.at_css('i:not([style]) > i')['style']).to include('border-style: solid;')
+    expect(html.at_css('i:not([style]) > i')['style']).not_to include('font-style: normal;')
+    expect(html.at_css('i[style^="font-family"]')['style']).to eq 'font-family: serif; font-style: normal;'
+    expect(html.at_css('i[style="background-color: #abc; font-style: normal;"] > em').text).to eq 'fourth'
+  end
+
   it 'resolves competing spin directions and leaves unspecified borders to the theme' do
     html = Nokogiri::HTML5.fragment(mfm('$[spin.left,alternate,speed=0s x] $[border y]').to_s)
     spin = html.at_css('.wxw-mfm-spin')
