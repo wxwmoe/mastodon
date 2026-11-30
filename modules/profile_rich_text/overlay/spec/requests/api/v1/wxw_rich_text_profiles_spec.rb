@@ -19,7 +19,8 @@ RSpec.describe 'Rich text profiles', :aggregate_failures do
   end
 
   it 'round-trips Markdown in the editor, credential and public APIs' do
-    source = '**hello**'
+    target = 'https://example.org/about?q=one&lang=en#bio'
+    source = "**hello** [About me](#{target})"
     patch '/api/v1/profile', params: { note: source, wxw_bio_format: 'markdown' }, headers: headers, as: :json
     expect(response).to have_http_status(:success)
     expect(response.parsed_body).to include('wxw_bio_format' => 'markdown', 'note' => source, 'formatted_note' => include('<strong>hello</strong>'))
@@ -28,8 +29,10 @@ RSpec.describe 'Rich text profiles', :aggregate_failures do
     expect(response.parsed_body.fetch('source')).to include('note' => source, 'wxw_bio_format' => 'markdown')
     get "/api/v1/accounts/#{account.id}"
     expect(response.parsed_body.fetch('note')).to include('<strong>hello</strong>')
+    expect(Nokogiri::HTML5.fragment(response.parsed_body.fetch('note')).at_css('a')['href']).to eq(target)
     get "/ap/users/#{account.id}", headers: { 'ACCEPT' => 'application/activity+json' }
     expect(response.parsed_body.fetch('summary')).to include('<strong>hello</strong>')
+    expect(Nokogiri::HTML5.fragment(response.parsed_body.fetch('summary')).at_css('a')['href']).to eq(target)
     expect(response.parsed_body).not_to have_key('_misskey_summary')
   end
 

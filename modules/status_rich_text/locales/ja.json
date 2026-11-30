@@ -4,5 +4,7 @@
   "compose.format.markdown": "Markdown",
   "compose.format.plain": "プレーンテキスト",
   "compose_form.html_placeholder": "HTML で投稿を入力してください。",
-  "compose_form.markdown_placeholder": "Markdown で投稿を入力してください。"
+  "compose_form.markdown_placeholder": "Markdown で投稿を入力してください。",
+  "wxw_external_link.continue": "移動する",
+  "wxw_external_link.title": "外部サイトへ移動します"
 }

@@ -19,7 +19,7 @@
 +          if (hasMfm && node.parentElement?.closest('div.wxw-mfm-root :is(code, .wxw-mfm-plain)')) {
 +            parent.push(text);
 +          } else if (onText) {
-             parent.push(onText(text, extraArgs));
+             parent.push(onText(text, extraArgs, node));
 @@ -177,3 +181,4 @@
          // If onElement is provided, use it to create the element.
 -        if (onElement) {

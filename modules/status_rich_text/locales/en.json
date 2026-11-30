@@ -4,5 +4,7 @@
   "compose.format.markdown": "Markdown",
   "compose.format.plain": "Plain text",
   "compose_form.html_placeholder": "Write your post in HTML.",
-  "compose_form.markdown_placeholder": "Write your post in Markdown."
+  "compose_form.markdown_placeholder": "Write your post in Markdown.",
+  "wxw_external_link.continue": "Continue to website",
+  "wxw_external_link.title": "You are about to visit an external website"
 }

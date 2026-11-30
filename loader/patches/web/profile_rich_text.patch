@@ -80,7 +80,7 @@
 @@ -88,2 +90,3 @@
        <ModalShellActions>
 +        {leadingAction}
-         <button onClick={onClose} className='link-button' type='button'>
+         <button onClick={() => onClose()} className='link-button' type='button'>
 --- a/app/javascript/mastodon/components/account_bio/index.tsx
 +++ b/app/javascript/mastodon/components/account_bio/index.tsx
 @@ -43,3 +43,3 @@

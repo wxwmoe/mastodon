@@ -4,5 +4,7 @@
   "compose.format.markdown": "Markdown",
   "compose.format.plain": "純文字",
   "compose_form.html_placeholder": "使用 HTML 撰寫嘟文。",
-  "compose_form.markdown_placeholder": "使用 Markdown 撰寫嘟文。"
+  "compose_form.markdown_placeholder": "使用 Markdown 撰寫嘟文。",
+  "wxw_external_link.continue": "繼續前往",
+  "wxw_external_link.title": "即將前往外部網站"
 }

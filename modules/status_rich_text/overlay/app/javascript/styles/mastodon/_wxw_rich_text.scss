@@ -190,6 +190,12 @@
   }
 }
 
+.wxw-external-link-url {
+  max-block-size: 30vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
 @mixin detailed-status {
   .detailed-status .status__content {
     overflow: auto;

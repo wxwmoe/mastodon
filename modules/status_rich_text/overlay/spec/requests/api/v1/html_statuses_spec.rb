@@ -5,6 +5,21 @@ require 'rails_helper'
 RSpec.describe 'HTML statuses' do
   include_context 'with API authentication', oauth_scopes: 'read:statuses write:statuses'
 
+  it 'keeps the original external destination in the REST status and ActivityPub Note' do
+    target = 'https://example.org/article?page=2&lang=en#top'
+    source = %(<a href="#{ERB::Util.h(target)}">Read the article</a>)
+    post '/api/v1/statuses', headers: headers, params: { status: source, content_type: 'text/html' }
+    expect(response).to have_http_status(:ok)
+    status = user.account.statuses.find(response.parsed_body[:id])
+
+    get "/api/v1/statuses/#{status.id}", headers: headers
+    rest = response.parsed_body.fetch('content')
+    note = serialized_record_json(status, ActivityPub::NoteSerializer, adapter: ActivityPub::Adapter)
+    [rest, note.fetch('content')].each do |html|
+      expect(Nokogiri::HTML5.fragment(html).at_css('a')['href']).to eq(target)
+    end
+  end
+
   it 'preserves static styles and details through posting, federation, editing, history, and redrafting' do
     original = '<div style="text-align: center;"><h1 style="color: red;">Original</h1></div><p><abbr title="Hypertext Markup Language">HTML</abbr> H<sub>2</sub>O</p>' \
                '<details><summary>More</summary><p style="padding: 4px;">Original body</p></details>'

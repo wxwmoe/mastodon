@@ -469,7 +469,12 @@
 +@include wxw.detailed-status;
 --- a/app/javascript/mastodon/components/status_content.jsx
 +++ b/app/javascript/mastodon/components/status_content.jsx
-@@ -19,8 +19,9 @@
+@@ -15,12 +15,13 @@
+ import { identityContextPropShape, withIdentity } from 'mastodon/identity_context';
+ import { languages as preloadedLanguages } from 'mastodon/initial_state';
+
+-import { EmojiHTML } from './emoji/html';
++import { RichText } from '@/mastodon/components/wxw_rich_text';
  import { injectIntl } from './intl';
  import { HandledLink } from './status/handled_link';
  import { compareUrls } from '../utils/compare_urls';
@@ -558,6 +563,24 @@
      const contentLocale = intl.locale.replace(/[_-].*/, '');
      const targetLanguages = this.props.languages?.[status.get('language') || 'und'];
      const renderTranslate = this.props.onTranslate && this.props.identity.signedIn && ['public', 'unlisted'].includes(status.get('visibility')) && status.get('search_index').trim().length > 0 && targetLanguages?.includes(contentLocale);
+@@ -221,7 +216,7 @@
+             onMouseUp={this.handleMouseUp}
+             key='status-content'
+           >
+-            <EmojiHTML
++            <RichText
+               className='status__content__text status__content__text--visible translate'
+               lang={language}
+               htmlString={content}
+@@ -239,7 +234,7 @@
+     } else {
+       return (
+         <div className={classNames} ref={this.setRef}>
+-          <EmojiHTML
++          <RichText
+             className='status__content__text status__content__text--visible translate'
+             lang={language}
+             htmlString={content}
 --- a/app/javascript/mastodon/utils/html.ts
 +++ b/app/javascript/mastodon/utils/html.ts
 @@ -2,15 +2,9 @@
@@ -587,6 +610,24 @@
  interface QueueItem {
    node: Node;
    parent: React.ReactNode[];
+@@ -54,7 +47,7 @@
+   Arg extends Record<string, unknown> = Record<string, unknown>,
+ > {
+   maxDepth?: number;
+-  onText?: (text: string, extra: Arg) => React.ReactNode;
++  onText?: (text: string, extra: Arg, source: Node) => React.ReactNode;
+   onElement?: OnElementHandler<Arg>;
+   onAttribute?: OnAttributeHandler<Arg>;
+   allowedTags?: AllowedTagsType;
+@@ -110,7 +103,7 @@
+         const text = node.textContent;
+         if (text) {
+           if (onText) {
+-            parent.push(onText(text, extraArgs));
++            parent.push(onText(text, extraArgs, node));
+           } else {
+             parent.push(text);
+           }
 @@ -165,6 +158,11 @@
              continue;
            }
@@ -657,7 +698,8 @@
          {children}
 @@ -74,7 +77,11 @@
    // Non-absolute paths treated as internal links. This shouldn't happen, but just in case.
-   if (href.startsWith('/')) {
+-  if (href.startsWith('/')) {
++  if (href.startsWith('/') && !href.startsWith('//')) {
      return (
 -      <Link className={classNames('unhandled-link', className)} to={href}>
 +      <Link
@@ -753,7 +795,7 @@
 += render 'admin/statuses/wxw_source', status: @status
 --- a/app/javascript/mastodon/components/status/content.tsx
 +++ b/app/javascript/mastodon/components/status/content.tsx
-@@ -1,16 +1,16 @@
+@@ -1,25 +1,25 @@
  import type React from 'react';
 -import { useCallback } from 'react';
 +import { useCallback, useState } from 'react';
@@ -772,8 +814,10 @@
 +import { observeStatusContent } from '@/mastodon/utils/wxw_status_layout';
  import ChevronRightIcon from '@/material-icons/400-24px/chevron_right.svg?react';
 
- import { EmojiHTML } from '../emoji/html';
-@@ -19,7 +19,7 @@
+-import { EmojiHTML } from '../emoji/html';
++import { RichText } from '@/mastodon/components/wxw_rich_text';
+ import { Icon } from '../icon';
+ import { Poll } from '../poll';
 
  import { useElementHandledLink } from './handled_link';
 
@@ -830,9 +874,162 @@
    const readMoreButton = renderReadMore && (
      <button
        className='status__content__read-more-button'
+@@ -127,7 +119,7 @@
+   );
+
+   const content = (
+-    <EmojiHTML
++    <RichText
+       className='status__content__text status__content__text--visible translate'
+       lang={language}
+       htmlString={
 --- a/app/javascript/mastodon/initial_state.ts
 +++ b/app/javascript/mastodon/initial_state.ts
 @@ -54,2 +54,3 @@
  interface InitialStateCompose {
 +  post_formats?: Record<string, string>;
    text: string;
+--- a/app/javascript/mastodon/components/account_bio/index.tsx
++++ b/app/javascript/mastodon/components/account_bio/index.tsx
+@@ -2,5 +2,5 @@
+
+ import { useAppSelector } from '../../store';
+-import { EmojiHTML } from '../emoji/html';
++import { RichText } from '@/mastodon/components/wxw_rich_text';
+ import { useElementHandledLink } from '../status/handled_link';
+
+@@ -39,5 +39,5 @@
+
+   return (
+-    <EmojiHTML
++    <RichText
+       htmlString={note}
+       extraEmojis={extraEmojis}
+--- a/app/javascript/mastodon/components/account_list_item/index.tsx
++++ b/app/javascript/mastodon/components/account_list_item/index.tsx
+@@ -15,5 +15,5 @@
+ import { useAccountHandle } from '../display_name/default';
+ import { DisplayNameSimple } from '../display_name/simple';
+-import { EmojiHTML } from '../emoji/html';
++import { RichText } from '@/mastodon/components/wxw_rich_text';
+ import { FollowButton } from '../follow_button';
+ import { FormattedDateWrapper } from '../formatted_date';
+@@ -184,5 +184,5 @@
+       </NumberFields>
+       {withBio && account.note.length > 0 && (
+-        <EmojiHTML
++        <RichText
+           className={classNames(classes.bio, 'translate')}
+           htmlString={account.note_emojified}
+--- a/app/javascript/mastodon/components/account/index.tsx
++++ b/app/javascript/mastodon/components/account/index.tsx
+@@ -6,5 +6,5 @@
+ import { Link } from 'react-router-dom';
+
+-import { EmojiHTML } from '@/mastodon/components/emoji/html';
++import { RichText } from '@/mastodon/components/wxw_rich_text';
+ import MoreHorizIcon from '@/material-icons/400-24px/more_horiz.svg?react';
+ import {
+@@ -342,5 +342,5 @@
+             withBio &&
+             (account.note.length > 0 ? (
+-              <EmojiHTML
++              <RichText
+                 className='account__note translate'
+                 htmlString={account.note_emojified}
+--- a/app/javascript/mastodon/features/directory/components/account_card.tsx
++++ b/app/javascript/mastodon/features/directory/components/account_card.tsx
+@@ -3,5 +3,5 @@
+ import { Link } from 'react-router-dom';
+
+-import { EmojiHTML } from '@/mastodon/components/emoji/html';
++import { RichText } from '@/mastodon/components/wxw_rich_text';
+ import { Avatar } from 'mastodon/components/avatar';
+ import { DisplayName } from 'mastodon/components/display_name';
+@@ -41,5 +41,5 @@
+
+       {account.get('note').length > 0 && (
+-        <EmojiHTML
++        <RichText
+           className='account-card__bio translate'
+           htmlString={account.get('note_emojified')}
+--- a/app/javascript/mastodon/features/notifications_v2/components/embedded_status_content.tsx
++++ b/app/javascript/mastodon/features/notifications_v2/components/embedded_status_content.tsx
+@@ -3,5 +3,5 @@
+ import type { List, Map } from 'immutable';
+
+-import { EmojiHTML } from '@/mastodon/components/emoji/html';
++import { RichText } from '@/mastodon/components/wxw_rich_text';
+ import { useElementHandledLink } from '@/mastodon/components/status/handled_link';
+ import type { CustomEmoji } from '@/mastodon/models/custom_emoji';
+@@ -41,5 +41,5 @@
+
+   return (
+-    <EmojiHTML
++    <RichText
+       {...htmlHandlers}
+       className={className}
+--- a/app/javascript/mastodon/features/ui/components/compare_history_modal.jsx
++++ b/app/javascript/mastodon/features/ui/components/compare_history_modal.jsx
+@@ -16,4 +16,5 @@
+ import { RelativeTimestamp } from 'mastodon/components/relative_timestamp';
+ import { EmojiHTML } from '@/mastodon/components/emoji/html';
++import { RichText } from '@/mastodon/components/wxw_rich_text';
+ import { CustomEmojiProvider } from '@/mastodon/components/emoji/context';
+
+@@ -77,5 +78,5 @@
+               )}
+
+-              <EmojiHTML
++              <RichText
+                 className='status__content__text status__content__text--visible translate'
+                 htmlString={content}
+--- a/app/javascript/mastodon/features/ui/components/confirmation_modals/confirmation_modal.tsx
++++ b/app/javascript/mastodon/features/ui/components/confirmation_modals/confirmation_modal.tsx
+@@ -88,3 +88,3 @@
+       <ModalShellActions>
+-        <button onClick={onClose} className='link-button' type='button'>
++        <button onClick={() => onClose()} className='link-button' type='button'>
+           {cancel ?? (
+--- a/app/javascript/mastodon/components/emoji/index.tsx
++++ b/app/javascript/mastodon/components/emoji/index.tsx
+@@ -25,4 +25,5 @@
+ interface EmojiProps {
+   code: string;
++  linkText?: boolean;
+   showFallback?: boolean;
+   showLoading?: boolean;
+@@ -31,4 +32,5 @@
+ export const Emoji: FC<EmojiProps> = ({
+   code,
++  linkText,
+   showFallback = true,
+   showLoading = true,
+@@ -71,5 +73,5 @@
+   if (!shouldRenderImage(state, appState.mode)) {
+     if (state.type === EMOJI_TYPE_UNICODE) {
+-      return state.data.unicode;
++      return linkText ? code : state.data.unicode;
+     }
+     return code;
+@@ -97,5 +99,5 @@
+     <img
+       src={src}
+-      alt={state.data.unicode}
++      alt={linkText ? code : state.data.unicode}
+       title={state.data.label}
+       className={classNames('emojione', inversionClass)}
+@@ -111,8 +113,11 @@
+-export function textToEmojis(text: string) {
++export function textToEmojis(text: string, _extra?: unknown, source?: Node) {
++  let linkText: boolean | undefined;
+   return tokenizeText(text).map((token, index) => {
+     if (typeof token === 'string') {
+       return token;
+     }
+-    return <Emoji code={token.code} key={`emoji-${token.code}-${index}`} />;
++    // Variation selectors in a URL belong to the author's text.
++    linkText ??= Boolean(source?.parentElement?.closest('a[href]'));
++    return <Emoji code={token.code} linkText={linkText} key={`emoji-${token.code}-${index}`} />;
+   });
+ }

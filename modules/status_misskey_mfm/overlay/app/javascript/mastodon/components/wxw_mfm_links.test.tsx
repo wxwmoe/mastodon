@@ -6,12 +6,17 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { HashtagMenuController } from 'mastodon/features/ui/components/hashtag_menu_controller';
-import { htmlStringToComponents } from 'mastodon/utils/html';
 
 import { HoverCardController } from './hover_card_controller';
 import { HandledLink } from './status/handled_link';
+import { RichText } from './wxw_rich_text';
 
-vi.mock('mastodon/store', () => ({ useAppSelector: () => undefined }));
+const dispatch = vi.hoisted(() => vi.fn());
+vi.mock('mastodon/store', async () => ({
+  ...(await import('mastodon/store/typed_functions')),
+  useAppSelector: () => undefined,
+  useAppDispatch: () => dispatch,
+}));
 vi.mock('mastodon/components/dropdown_menu', () => ({
   DropdownMenu: () => null,
 }));
@@ -29,6 +34,7 @@ vi.mock('mastodon/initial_state', async (original) => ({
 
 afterEach(() => {
   cleanup();
+  dispatch.mockClear();
   vi.useRealTimers();
 });
 
@@ -40,27 +46,27 @@ const mentions = new Map([
 const CurrentPath = () => <output>{useLocation().pathname}</output>;
 
 function mount(body: string) {
-  const nodes = htmlStringToComponents(
-    '<div class="wxw-mfm-root">' + body + '</div>',
-    {
-      onElement: (el, { key }, children) =>
-        el instanceof HTMLAnchorElement ? (
-          <HandledLink
-            key={String(key)}
-            href={el.href}
-            text={el.textContent}
-            hashtagAccountId='42'
-            mention={mentions.get(el.getAttribute('href') ?? '')}
-          >
-            {children}
-          </HandledLink>
-        ) : undefined,
-    },
-  );
   return render(
     <IntlProvider locale='en'>
       <MemoryRouter>
-        {nodes}
+        <div className='modal-root' />
+        <RichText
+          htmlString={'<div class="wxw-mfm-root">' + body + '</div>'}
+          onElement={(el, { key, ...props }, children) =>
+            el instanceof HTMLAnchorElement ? (
+              <HandledLink
+                {...props}
+                key={String(key)}
+                href={el.href}
+                text={el.textContent}
+                hashtagAccountId='42'
+                mention={mentions.get(el.getAttribute('href') ?? '')}
+              >
+                {children}
+              </HandledLink>
+            ) : undefined
+          }
+        />
         <CurrentPath />
         <HashtagMenuController />
         <HoverCardController />
@@ -81,6 +87,23 @@ function hover(target: Element) {
     vi.advanceTimersByTime(1000);
   });
 }
+
+it.each([
+  '<span class="wxw-mfm-blur"><a href="https://example.org/story">Read</a></span>',
+  '<a href="https://example.org/story"><span class="wxw-mfm-blur">Read</span></a>',
+])('reveals the text on the first click and opens the confirmation on the second: %s', (body) => {
+  const { getByText, getByRole, queryByRole } = mount(body);
+  expect(queryByRole('link')).toBeNull();
+  expect(fireEvent.click(getByText('Read'))).toBe(false);
+  expect(dispatch).not.toHaveBeenCalled();
+  const link = getByRole('link');
+  expect(link.getAttribute('href')).toBe('https://example.org/story');
+  expect(fireEvent.click(link)).toBe(false);
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    type: 'MODAL_OPEN',
+    payload: expect.objectContaining({ modalType: 'CONFIRM' }),
+  }));
+});
 
 it.each([
   '<span class="wxw-mfm-blur"><a href="/tags/cat">#cat</a></span>',
