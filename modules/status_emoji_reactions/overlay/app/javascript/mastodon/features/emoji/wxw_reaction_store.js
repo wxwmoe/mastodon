@@ -6,12 +6,13 @@ import { getAccessToken } from '@/mastodon/initial_state';
 import { connectStream, getWxwUserStreamSession, sendWxwReactionFrame } from '@/mastodon/stream';
 
 import { confirmReaction, reactionRead } from './wxw_reaction_reads';
-import { selectReactionRows } from './wxw_reaction_state';
+import { localReactionName, selectReactionRows } from './wxw_reaction_state';
 import { createReactionSubscriptions, maxReactionSubscriptions } from './wxw_reaction_subscriptions';
 
 const root = '/api/v1/wxw/statuses';
 export const reactionsPath = (id) => `${root}/${id}/reactions`;
 export const reactionPath = (id, key) => `${reactionsPath(id)}/${encodeURIComponent(key)}`;
+export const reactionAccountsPath = (id, name, merged) => reactionPath(id, name) + (merged ? '/accounts?merged=true' : '/accounts');
 const watches = new Map();
 const visibleWatches = new Map();
 const postsByOwner = new Map();
@@ -40,11 +41,16 @@ function unavailable(dispatch, id) {
   dispatch({ type: 'WXW_REACTION_UNAVAILABLE', id });
 }
 
+function invalidateAccountPreview(id, name) {
+  accountPreviews.delete(reactionAccountsPath(id, name));
+  accountPreviews.delete(reactionAccountsPath(id, name.split('@', 1)[0], true));
+}
+
 function invalidateOwnPreviews(id, before, after) {
   if (before === undefined) clearAccountPreviews(id);
   else if (before !== after) {
-    if (before) accountPreviews.delete(reactionPath(id, before));
-    if (after) accountPreviews.delete(reactionPath(id, after));
+    if (before) invalidateAccountPreview(id, before);
+    if (after) invalidateAccountPreview(id, after);
   }
 }
 
@@ -66,19 +72,23 @@ export function receiveOwnReaction(id, own, receipt) {
   };
 }
 
-export function fetchReactionAccounts(id, name) {
+export function fetchReactionAccounts(id, name, merged = false) {
   return (dispatch, getState) => {
     const watch = watches.get(id) ?? visibleWatches.get(id);
     if (watch?.denied) return Promise.resolve(null);
     if (watch) watch.hasPreviews = true;
     const live = Boolean(watch && connected && subscriptions.hasSent(id));
-    const count = getState().getIn(['statuses', id, 'wxw_reactions'])?.find(row => row.get('name') === name)?.get('count');
-    const path = reactionPath(id, name);
+    const rows = getState().getIn(['statuses', id, 'wxw_reactions']);
+    const count = merged
+      ? rows?.filter(row => row.get('name') === name || (row.get('match') && row.get('name').startsWith(name + '@')))
+        .map(row => row.get('name') + ':' + row.get('count')).join(',')
+      : rows?.find(row => row.get('name') === name)?.get('count');
+    const path = reactionAccountsPath(id, name, merged);
     const cached = accountPreviews.get(path);
     if (cached && cached.live === live && cached.count === count && (live || cached.until > Date.now())) return cached.request;
 
     const entry = { id, live, count, until: Infinity };
-    entry.request = api().get(path + '/accounts', { params: { limit: 10 } })
+    entry.request = api().get(path, { params: { limit: 10 } })
       .then(({ data }) => {
         if (accountPreviews.get(path) === entry) {
           entry.until = Date.now() + 15000;
@@ -247,7 +257,7 @@ function startStream(dispatch, getState) {
       if (!watch) return;
       if (event === 'update') {
         const { reactions, seq } = JSON.parse(payload);
-        for (const { name } of reactions) accountPreviews.delete(reactionPath(id, name));
+        for (const { name } of reactions) invalidateAccountPreview(id, name);
         dispatch({ type: 'WXW_REACTION_UPDATE', id, reactions, seq });
       } else if (event === 'unavailable') {
         watch.denied = true;
@@ -379,10 +389,10 @@ export function useStatusReactions(id, detailed) {
 
 export function updateReaction(id, choice, remove) {
   return async (dispatch, getState) => {
-    if (writing.has(id) || (!remove && getState().getIn(['statuses', id, 'wxw_own_reaction']) === choice?.name)) return false;
+    let name = choice && localReactionName(choice);
+    if (writing.has(id) || (!remove && getState().getIn(['statuses', id, 'wxw_own_reaction']) === name)) return false;
     writing.add(id);
     try {
-      let name = choice?.name;
       if (remove && !name) {
         name = getState().getIn(['statuses', id, 'wxw_own_reaction']);
         if (!name) {
@@ -393,9 +403,11 @@ export function updateReaction(id, choice, remove) {
         }
       }
 
-      dispatch({ type: 'WXW_REACTION_PENDING', id, choice: remove ? null : choice });
+      const local = choice && getState().emojis?.custom?.[name];
+      const pending = remove ? null : { name, url: local?.url ?? choice.url, static_url: local?.static_url ?? choice.static_url };
+      dispatch({ type: 'WXW_REACTION_PENDING', id, choice: pending });
       const session = getWxwUserStreamSession();
-      const path = reactionPath(id, name);
+      const path = reactionPath(id, remove ? name : choice.sourceName ?? choice.name);
       if (remove) await api().delete(path);
       else await api().put(path);
 

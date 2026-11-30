@@ -378,6 +378,109 @@ RSpec.describe 'Status emoji reactions' do
     expect(response.parsed_body.fetch('reactions').sole).to include('name' => emoji.shortcode, 'url' => be_present, 'static_url' => be_present)
   end
 
+  context 'when a remote reaction has a local counterpart' do
+    let(:local) { Fabricate(:custom_emoji, shortcode: 'cat', image: attachment_fixture('mini-static.gif')) }
+    let(:peer) { Fabricate(:remote_account, domain: 'peer.example') }
+    let(:remote) { Fabricate(:custom_emoji, shortcode: 'cat', domain: peer.domain, image: attachment_fixture('mini-static.gif')) }
+    let(:source) { "cat@#{peer.domain}" }
+
+    def react(actor)
+      Wxw::StatusReactionService.new.receive(actor, status, "#{actor.uri}/likes/1", ':cat:', [],
+                                             target_uri: ActivityPub::TagManager.instance.uri_for(status))
+    end
+
+    before do
+      local
+      remote
+      react(peer)
+    end
+
+    it 'matches equal byte lengths even with different artwork and federates the local emoji' do
+      bytes = Rails.root.join('spec/fixtures/files/mini-static.gif').binread
+      # Change a palette entry without changing the size of the GIF.
+      bytes.setbyte(13, bytes.getbyte(13) ^ 255)
+      Tempfile.create(['cat', '.gif']) do |file|
+        file.binmode
+        file.write(bytes)
+        file.rewind
+        remote.update!(image: file)
+      end
+      expect(remote.image_file_size).to eq local.image_file_size
+      get path, headers: headers
+      row = response.parsed_body.fetch('reactions').sole
+      expect(row).to include('name' => source, 'match' => true)
+      expect(row.keys).to eq %w(name count url static_url match)
+      selected = Wxw::StatusReaction.snapshots([status.id], peer.id).fetch(status.id).fetch(:reactions).sole
+      expect(selected.keys).to eq %i(name count url static_url me match)
+      post '/api/v1/wxw/statuses/reactions', params: [status.id.to_s], headers: headers, as: :json
+      expect(response.parsed_body.dig(status.id.to_s, 'reactions')).to eq([row])
+      get "/api/v1/statuses/#{status.id}", headers: headers
+      expect(response.parsed_body.fetch('wxw_reactions')).to eq([row])
+
+      put named(source), headers: headers
+      expect(response).to have_http_status(:success)
+      vote = status.favourites.find_by!(account: user.account).wxw_status_reaction
+      expect(vote).to have_attributes(name: ':cat:', custom_emoji_id: local.id)
+      expect(vote.payload).to include('content' => ':cat:', '_misskey_reaction' => ':cat:')
+      expect(vote.payload.fetch('tag').sole.dig('icon', 'url')).to eq(Wxw::StatusReaction.asset(local)[:url])
+      put named(source), headers: headers
+      get path, headers: headers
+      rows = response.parsed_body.fetch('reactions')
+      expect(rows).to contain_exactly(row, include('name' => 'cat', 'count' => 1, 'me' => true))
+      expect(rows.find { |item| item['me'] }.keys).to eq %w(name count url static_url me)
+      delete named('cat'), headers: headers
+      expect(status.favourites.reload.pluck(:account_id)).to eq([peer.id])
+    end
+
+    it 'rechecks current sizes, local availability, media blocks and presence on the original post before writing' do
+      put named('🎉'), headers: headers
+      [{ image_file_size: nil }, { image_file_size: 0 }, { image_file_size: remote.image_file_size + 1 },
+       { disabled: true }, { visible_in_picker: false }, { shortcode: 'other_cat' }].each do |attributes|
+        original = local.attributes.slice(*attributes.keys.map(&:to_s))
+        local.update_columns(attributes)
+        get path, headers: headers
+        expect(response.parsed_body.fetch('reactions').find { |r| r['name'] == source }).not_to have_key('match')
+        put named(source), headers: headers
+        expect(response.status).to eq(422)
+        local.update_columns(original)
+      end
+      other = Fabricate(:status)
+      put "/api/v1/wxw/statuses/#{other.id}/reactions/#{source}", headers: headers
+      expect(response.status).to eq(422)
+      remote.update!(disabled: true)
+      put named(source), headers: headers
+      expect(response.status).to eq(422)
+      remote.update!(disabled: false)
+      Fabricate(:domain_block, domain: peer.domain, severity: :silence, reject_media: true)
+      get path, headers: headers
+      expect(response.parsed_body.fetch('reactions')).to include({ 'name' => source, 'count' => 1 })
+      put named(source), headers: headers
+      expect(response.status).to eq(422)
+      expect(status.favourites.find_by!(account: user.account).wxw_status_reaction.name).to eq('🎉')
+    end
+
+    it 'paginates eligible sources together and applies the same account exclusions as an individual source' do
+      second = Fabricate(:remote_account, domain: 'second.example')
+      different = Fabricate(:remote_account, domain: 'different.example')
+      Fabricate(:custom_emoji, shortcode: 'cat', domain: second.domain, image: attachment_fixture('mini-static.gif'))
+      Fabricate(:custom_emoji, shortcode: 'cat', domain: different.domain)
+      react(second)
+      react(different)
+      put named(source), headers: headers
+      get "#{named('cat')}/accounts", params: { merged: 'true', limit: 2 }, headers: headers
+      first = response.parsed_body
+      expect(first.fetch('accounts').size).to eq(2)
+      get "#{named('cat')}/accounts", params: { merged: 'true', limit: 2, max_id: first.fetch('next_max_id') }, headers: headers
+      expect((first.fetch('accounts') + response.parsed_body.fetch('accounts')).pluck('id')).to contain_exactly(*[user.account_id, peer.id, second.id].map(&:to_s))
+      expect(response.parsed_body['next_max_id']).to be_nil
+      get "#{named(source)}/accounts", headers: headers
+      expect(response.parsed_body.fetch('accounts').pluck('id')).to eq([peer.id.to_s])
+      user.account.block!(second)
+      get "#{named('cat')}/accounts", params: { merged: 'true' }, headers: headers
+      expect(response.parsed_body.fetch('accounts').pluck('id')).to contain_exactly(user.account_id.to_s, peer.id.to_s)
+    end
+  end
+
   it 'creates a dedicated palette only from the settings button and keeps an intentionally empty palette' do
     get '/api/v1/wxw/emoji/reactions', headers: headers
     expect(response.parsed_body).to eq(%w(👍 ❤️ 😆 🤔 😮 🎉 💢 😥 😇 🍮).map { |name| { 'name' => name } })

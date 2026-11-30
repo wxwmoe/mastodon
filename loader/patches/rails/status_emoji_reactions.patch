@@ -426,7 +426,7 @@
      object.sample_accounts.pluck(:id).map(&:to_s)
 --- a/app/views/settings/preferences/appearance/show.html.haml
 +++ b/app/views/settings/preferences/appearance/show.html.haml
-@@ -69,4 +69,32 @@
+@@ -69,4 +69,41 @@
                     hint: t('wxw_emoji.preferences.group_expansion.hint'),
                     label_method: ->(mode) { t("wxw_emoji.preferences.group_expansion.#{mode}") },
 +                   wrapper: :with_label,
@@ -457,16 +457,26 @@
 +                   label: t('wxw_reactions.order.label'),
 +                   hint: t('wxw_reactions.order.hint'),
 +                   label_method: ->(mode) { t("wxw_reactions.order.#{mode}") },
++                   wrapper: :with_label,
++                   required: false
++      .input.horizontal-options
++        = ff.input :'web.wxw_reaction_merge',
++                   as: :radio_buttons,
++                   collection: user_settings_collection('web.wxw_reaction_merge'),
++                   label: t('wxw_reactions.merge.label'),
++                   hint: t('wxw_reactions.merge.hint'),
++                   label_method: ->(mode) { t("wxw_reactions.merge.#{mode}") },
                     wrapper: :with_label,
                     required: false
 --- a/app/serializers/initial_state_serializer.rb
 +++ b/app/serializers/initial_state_serializer.rb
-@@ -33,4 +33,7 @@
+@@ -33,4 +33,8 @@
        store[:show_trends]       = Setting.trends && object_account_user.setting_trends
        store[:emoji_style]       = object_account_user.settings['web.emoji_style']
 +      store[:wxw_favourite_button] = object_account_user.settings['web.wxw_favourite_button']
 +      store[:wxw_reaction_bar] = object_account_user.settings['web.wxw_reaction_bar']
 +      store[:wxw_reaction_order] = object_account_user.settings.wxw_reaction_order
++      store[:wxw_reaction_merge] = object_account_user.settings['web.wxw_reaction_merge']
        store[:wrapstodon]        = wrapstodon
      else
 --- a/config/sidekiq.yml

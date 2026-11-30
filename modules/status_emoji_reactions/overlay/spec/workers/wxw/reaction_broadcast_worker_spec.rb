@@ -26,11 +26,13 @@ RSpec.describe Wxw::ReactionBroadcastWorker do
 
   it 'schedules one job at the ten-second boundary and sends the latest counts with one entry per post' do
     emoji = Fabricate(:custom_emoji, shortcode: 'cat')
+    remote = Fabricate(:custom_emoji, shortcode: 'cat', domain: 'peer.test')
     public_id = Fabricate(:status).id
     restricted_id = Fabricate(:status, visibility: :private).id
     Wxw::StatusReactionCount.insert_all!([
       { status_id: public_id, name: '❤', count: 6 },
       { status_id: public_id, name: ':cat:', count: 2 },
+      { status_id: public_id, name: ':cat@peer.test:', count: 3 },
       { status_id: public_id, name: '🎉', count: 2 },
       { status_id: restricted_id, name: '👍', count: 3 },
     ])
@@ -51,7 +53,7 @@ RSpec.describe Wxw::ReactionBroadcastWorker do
     sleep(1.1) if (now % 10) == 9
     now = RedisConnection.with(&:time).first.to_i
     stamp = now * 1_000_000
-    described_class.notify(public_id, nil, [['❤', 1, 6, stamp + 2, nil], [':cat:', 1, 2, stamp, emoji.id]])
+    described_class.notify(public_id, nil, [['❤', 1, 6, stamp + 2, nil], [':cat:', 1, 2, stamp, emoji.id], [':cat@peer.test:', 1, 3, stamp, remote.id]])
     described_class.notify(public_id, nil, [['❤', 1, 5, stamp + 1, nil], ['🍮', -1, 0, stamp, nil]])
     described_class.notify(restricted_id, nil, [['👍', 1, 3, stamp, nil]])
     at, bucket = schedules.sole
@@ -64,6 +66,7 @@ RSpec.describe Wxw::ReactionBroadcastWorker do
     expect(order).to match(/\A\d+\z/)
     expect(posts.fetch(public_id.to_s).second.fetch('reactions')).to contain_exactly(
       { 'name' => '❤️', 'count' => 6 }, { 'name' => 'cat', 'count' => 2, 'url' => be_present, 'static_url' => be_present },
+      { 'name' => 'cat@peer.test', 'count' => 3, 'url' => be_present, 'static_url' => be_present, 'match' => true },
       { 'name' => '🍮', 'count' => 0 }
     )
     expect(posts.fetch(restricted_id.to_s)).to eq([restricted_id.to_s, { 'reactions' => [{ 'name' => '👍', 'count' => 3 }], 'seq' => order }, 1])

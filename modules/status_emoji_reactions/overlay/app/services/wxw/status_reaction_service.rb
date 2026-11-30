@@ -145,8 +145,11 @@ class Wxw::StatusReactionService < BaseService
     return [value, nil] if federated_unicode?(value) && status.favourites.joins(:wxw_status_reaction).exists?(wxw_status_reactions: { name: value })
     if value.match?(/\A:[\w+-]+:\z/)
       emoji = CustomEmoji.listed.find_by(shortcode: value[1...-1])
-      return [Wxw::StatusReaction.key(emoji), emoji] if emoji
+    elsif value.start_with?(':') && value.include?('@')
+      emoji = Wxw::StatusReaction.local_match_for(status, value)
     end
+    return [Wxw::StatusReaction.key(emoji), emoji] if emoji
+
     raise Mastodon::ValidationError, I18n.t('reactions.errors.unrecognized_emoji')
   end
 

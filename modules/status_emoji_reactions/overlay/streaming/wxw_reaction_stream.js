@@ -78,7 +78,9 @@ export function createReactionStreams(subscribe, unsubscribe, checkReaders, log)
             continue;
           }
         }
-        const reactions = update.reactions.map(({ name, count, url, static_url }) => ({ name, count, url, static_url }));
+        const reactions = update.reactions.map(({ name, count, url, static_url, match }) => ({
+          name, count, url, static_url, match: match === true && count > 0 ? true : undefined,
+        }));
         const payload = JSON.stringify({ reactions, seq: update.seq });
         for (const viewer of members) {
           if (!allowed || allowed.has(viewer.accountId)) viewer.deliver(key, update.id, payload);

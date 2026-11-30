@@ -552,6 +552,36 @@ it.each(['HTTP', 'user stream'])('keeps the same visible vote when %s confirms f
   }
 });
 
+it('writes the qualified source, selects the local vote immediately and rolls it back on rejection', async () => {
+  const id = '94';
+  const remote = { name: 'cat@peer.test', match: true, count: 3, url: '/remote.gif' };
+  let store = fromJS({ statuses: { [id]: { wxw_own_reaction: null, wxw_reactions: [remote] } } });
+  const apply = action => { store = store.updateIn(['statuses', id], row => reduceReactionStatus(row, action)); };
+  let fail;
+  test.put.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+  const write = updateReaction(id, remote, false)(apply, () => store);
+  expect(test.put).toHaveBeenLastCalledWith('/api/v1/wxw/statuses/94/reactions/cat%40peer.test');
+  expect(selectReactionRows(store, id)).toMatchObject([{ name: remote.name, count: 3, me: false }, { name: 'cat', count: 1, me: true }]);
+  fail(new Error('image changed'));
+  await expect(write).rejects.toThrow('image changed');
+  expect(selectReactionRows(store, id)).toMatchObject([{ name: remote.name, count: 3, me: false }]);
+});
+
+it('caches merged account pages separately and refreshes them when source membership changes at the same total', async () => {
+  const id = '95';
+  const remote = { name: 'cat@first.test', match: true, count: 2 };
+  let store = fromJS({ statuses: { [id]: { wxw_reactions: [remote] } } });
+  const load = merged => fetchReactionAccounts(id, 'cat', merged)(vi.fn(), () => store);
+  test.get.mockReset().mockResolvedValue({ data: { accounts: [] } });
+  const first = load(true);
+  await first;
+  expect(load(true)).toBe(first);
+  await load(false);
+  store = store.setIn(['statuses', id, 'wxw_reactions', 0, 'name'], 'cat@second.test');
+  expect(load(true)).not.toBe(first);
+  expect(test.get.mock.calls.map(([path]) => path.split('/').at(-1))).toEqual(['accounts?merged=true', 'accounts', 'accounts?merged=true']);
+});
+
 it('reuses account pages for continuously subscribed reactions and expires them only when needed', async () => {
   vi.useFakeTimers();
   const id = '41';

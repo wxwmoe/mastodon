@@ -44,7 +44,8 @@ class Api::V1::WxwStatusReactionsController < Api::V1::Statuses::BaseController
     original = @status.proper
     accounts = Account.without_suspended
     accounts = accounts.not_excluded_by_account(current_account) if current_account
-    matching = original.favourites.joins(:wxw_status_reaction).where("#{Wxw::StatusReaction::GROUP_KEY} = ?", reaction_key)
+    keys = params[:merged] == 'true' ? Wxw::StatusReaction.merged_keys(original, reaction_key) : [reaction_key]
+    matching = original.favourites.joins(:wxw_status_reaction).where("#{Wxw::StatusReaction::GROUP_KEY} IN (?)", keys)
     scope = matching.where(account_id: accounts.select(:id))
     limit = limit_param(DEFAULT_ACCOUNTS_LIMIT).clamp(1, 80)
     association = Account.reflect_on_association(:wxw_account_setting) ? { account: :wxw_account_setting } : :account

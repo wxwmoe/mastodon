@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import api from '@/mastodon/api';
 
 import { confirmReaction, reactionRead } from '../wxw_reaction_reads';
-import { hasReactionRow, importReactionStatus, reduceReactionStatus, selectReactionRows, visibleReactionRows } from '../wxw_reaction_state';
+import { hasReactionRow, importReactionStatus, mergeReactionRows, reduceReactionStatus, selectReactionRows, visibleReactionRows } from '../wxw_reaction_state';
 
 const snapshot = (count, mine = false) => ({
   reactions: count ? [{ name: '❤️', count, ...(mine && { me: true }) }] : [],
@@ -13,6 +13,34 @@ const initial = () => importReactionStatus(undefined, fromJS({ id: '1', favourit
 const update = (state, reactions, seq) => reduceReactionStatus(state, { type: 'WXW_REACTION_UPDATE', reactions, seq });
 
 describe('best effort reactions', () => {
+  it('groups matching origins before ranking or filling the 16 timeline slots', () => {
+    const remote = Array.from({ length: 20 }, (_, i) => ({ name: 'cat@peer' + i, count: 2, match: true }));
+    const locals = Array.from({ length: 16 }, (_, i) => ({ name: 'local' + i, count: 3 }));
+    const other = { name: 'cat@different', count: 12 };
+    const onlyRemote = mergeReactionRows([...remote, other, ...locals]);
+    expect(onlyRemote[0]).toMatchObject({ name: 'cat', sourceName: 'cat@peer0', count: 40 });
+    expect(visibleReactionRows(onlyRemote, ['cat'], 'available', 16, true)).toEqual(locals);
+    const mine = { name: 'cat', count: 1, me: true };
+    for (const sources of [[mine, ...remote], [...remote, mine]]) {
+      const grouped = mergeReactionRows([...sources, other, ...locals]);
+      expect(grouped).toHaveLength(18);
+      expect(grouped[0]).toMatchObject({ name: 'cat', sourceName: 'cat', count: 41, me: true });
+      expect(visibleReactionRows(grouped, [], 'count', 16, true)).toEqual([grouped[0], other, ...locals.slice(0, 14)]);
+    }
+    const ownLast = { name: 'mine', count: 1, me: true };
+    expect(visibleReactionRows([...onlyRemote, ownLast], [], 'count', 16, true)).toEqual([onlyRemote[0], other, ...locals.slice(0, 13), ownLast]);
+    expect(remote[0]).toEqual({ name: 'cat@peer0', count: 2, match: true });
+  });
+
+  it('updates match eligibility with live counts and ignores stale updates', () => {
+    const remote = { name: 'cat@peer.test', count: 2, url: '/cat.gif', match: true };
+    const after = update(initial(), [remote], '12');
+    expect(after.get('wxw_reactions').last().get('match')).toBe(true);
+    const changed = update(after, [{ name: remote.name, count: 3 }], '13');
+    expect(changed.get('wxw_reactions').last().has('match')).toBe(false);
+    expect(update(changed, [remote], '12')).toEqual(changed);
+  });
+
   it('orders REST and per-name updates in either direction, including removals and empty snapshots', () => {
     const full = (seq, rows, total) => fromJS({ id: '1', favourites_count: total, wxw_reactions: rows, wxw_reaction_seq: seq });
     const row = (name, count) => ({ name, count });

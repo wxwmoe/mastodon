@@ -4,7 +4,7 @@ interface Choice {
   own: string | null;
   revision: number;
   seq?: string;
-  reactions?: { name: string; count: number; url?: string; static_url?: string }[];
+  reactions?: { name: string; count: number; url?: string; static_url?: string; match?: true }[];
 }
 
 interface Read {

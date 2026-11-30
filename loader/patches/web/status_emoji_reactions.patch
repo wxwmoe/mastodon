@@ -487,7 +487,7 @@
  }
  
  export interface ApiStatusJSON {
-+  wxw_reactions?: { name: string; count: number; me?: true; url?: string; static_url?: string }[];
++  wxw_reactions?: { name: string; count: number; url?: string; static_url?: string; me?: true; match?: true }[];
 +  wxw_reaction_seq?: string;
 +  wxw_legacy_favourite?: true;
    id: string;
@@ -692,15 +692,16 @@
                }
 --- a/app/javascript/mastodon/initial_state.ts
 +++ b/app/javascript/mastodon/initial_state.ts
-@@ -49,4 +49,7 @@
+@@ -49,4 +49,8 @@
    terms_of_service_enabled: boolean;
    emoji_style?: string;
 +  wxw_favourite_button?: 'tray' | 'direct';
 +  wxw_reaction_bar?: 'auto' | 'always' | 'never';
 +  wxw_reaction_order?: 'auto' | 'arrival' | 'count' | 'available';
++  wxw_reaction_merge?: 'auto' | 'always' | 'never';
    wrapstodon?: InitialStateWrapstodon | null;
  }
-@@ -124,4 +127,5 @@
+@@ -124,4 +128,5 @@
  export const owner = getMeta('owner');
  export const profile_directory = getMeta('profile_directory');
 +export const reactionBarVisibility = getMeta('wxw_reaction_bar') ?? 'auto';

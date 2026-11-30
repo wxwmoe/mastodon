@@ -8,6 +8,7 @@ module Wxw::ReactionPreferences
       setting :wxw_favourite_button, default: 'direct', in: %w(direct tray)
       setting :wxw_reaction_bar, default: 'auto', in: %w(auto always never)
       setting :wxw_reaction_order, default: 'auto', in: %w(auto arrival count available)
+      setting :wxw_reaction_merge, default: 'auto', in: %w(auto always never)
     end
   end
 

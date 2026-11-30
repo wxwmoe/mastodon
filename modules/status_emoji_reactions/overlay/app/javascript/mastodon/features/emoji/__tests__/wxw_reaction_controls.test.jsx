@@ -56,8 +56,9 @@ function Modal() {
   return props && <ConfirmationModal {...props} onClose={() => dispatch({ type: 'CLOSE' })} />;
 }
 
-function mount(own, names = ['cat', 'fox'], onFavourite) {
-  const record = fromJS({ statuses: { '1': { wxw_own_reaction: own, wxw_reactions: names.map(name => ({ name, count: 1 })) } } });
+function mount(own, names = ['cat', 'fox'], onFavourite, detailed = false) {
+  const rows = names.map(name => typeof name === 'string' ? { name, count: 1 } : name);
+  const record = fromJS({ statuses: { '1': { wxw_own_reaction: own, wxw_reactions: rows } } });
   const initial = {
     statuses: record.get('statuses'),
     emojis: { custom: {} },
@@ -75,7 +76,7 @@ function mount(own, names = ['cat', 'fox'], onFavourite) {
   });
   render(<Provider store={store}><IntlProvider locale='zh-CN' messages={messages}><MemoryRouter>
     <StatusReactionPicker id='1'><button title={messages['status.remove_favourite']} onClick={onFavourite}>♥</button></StatusReactionPicker>
-    <StatusReactionRow id='1' acct='cat' />
+    <StatusReactionRow id='1' acct='cat' detailed={detailed} />
     <Modal />
   </MemoryRouter></IntlProvider></Provider>);
   return store;
@@ -86,6 +87,35 @@ afterEach(() => {
   vi.useRealTimers();
   getInitialState.mockReset();
   vi.clearAllMocks();
+});
+
+it.each([
+  ['auto', false, true], ['auto', true, false], ['always', true, true], ['never', false, false],
+])('uses %s grouping in the detail view=%s', async (mode, detailed, grouped) => {
+  getInitialState.mockReturnValue({ meta: { wxw_reaction_merge: mode } });
+  fetchReactionAccounts.mockReturnValue(async () => ({ accounts: [] }));
+  const remote = { name: 'cat@peer.test', count: 3, match: true };
+  mount('cat', [{ name: 'cat', count: 2 }, remote, { name: 'cat@different.test', count: 1 }], undefined, detailed);
+  const counts = screen.getAllByRole('button', { name: new RegExp('^' + messages['wxw_reactions.accounts'] + ' ') });
+  expect(counts.map(button => button.getAttribute('aria-label').split(' ').at(-1))).toEqual(grouped ? ['5', '1'] : ['3', '2', '1']);
+  expect(screen.getAllByRole('button', { pressed: true })).toHaveLength(1);
+  await act(async () => { fireEvent.click(counts[0]); });
+  expect(fetchReactionAccounts).toHaveBeenCalledWith('1', grouped ? 'cat' : remote.name, grouped || undefined);
+});
+
+it('fills the timeline with 16 merged chips and shows More only for additional groups', () => {
+  const copies = Array.from({ length: 22 }, (_, i) => ({ name: 'cat@site' + i, count: 1, match: true }));
+  const others = Array.from({ length: 16 }, (_, i) => 'other' + i);
+  const more = () => screen.queryByRole('link', { name: messages['wxw_reactions.more_types'] });
+  const counts = () => screen.getAllByRole('button', { name: new RegExp('^' + messages['wxw_reactions.accounts'] + ' ') });
+  mount(null, [...copies, ...others.slice(0, 15)]);
+  expect(counts()).toHaveLength(16);
+  expect(more()).toBeNull();
+  cleanup();
+  mount('other15', [...copies, ...others]);
+  expect(counts()).toHaveLength(16);
+  expect(more()).toBeTruthy();
+  expect(screen.getByRole('button', { pressed: true }).getAttribute('aria-label')).toContain('other15');
 });
 
 it('keeps the accounts preview open when repositioning moves the pointer back onto the reaction', async () => {

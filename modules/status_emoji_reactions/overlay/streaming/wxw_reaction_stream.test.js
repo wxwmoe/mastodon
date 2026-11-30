@@ -162,14 +162,14 @@ test('coalesces only matching snapshots and emits one ordered payload per post a
   const v = s.open('1', (_id, _event, payload) => frames.push(payload));
   v.start(['1', '2']);
   s.publish(['2', true]);
-  s.publish(['1', false, [{ count: 1, name: 'cat' }], '20']);
-  s.publish(['1', false, [{ static_url: '/s', count: 4, url: '/a', name: 'cat' }, { count: 2, name: '🎉' }], '20']);
-  s.publish(['1', false, [{ count: 0, name: 'cat' }], '21']);
+  s.publish(['1', false, [{ count: 1, name: 'cat@peer.test' }], '20']);
+  s.publish(['1', false, [{ match: true, static_url: '/s', count: 4, url: '/a', name: 'cat@peer.test' }, { count: 2, name: '🎉', match: false }], '20']);
+  s.publish(['1', false, [{ count: 0, name: 'cat@peer.test', match: true }], '21']);
   release(['scores', [0]]);
   await turn();
   assert.deepEqual(frames, [
-    '{"reactions":[{"name":"cat","count":4,"url":"/a","static_url":"/s"},{"name":"🎉","count":2}],"seq":"20"}',
-    '{"reactions":[{"name":"cat","count":0}],"seq":"21"}',
+    '{"reactions":[{"name":"cat@peer.test","count":4,"url":"/a","static_url":"/s","match":true},{"name":"🎉","count":2}],"seq":"20"}',
+    '{"reactions":[{"name":"cat@peer.test","count":0}],"seq":"21"}',
   ]);
   v.close();
 });

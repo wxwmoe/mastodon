@@ -24,8 +24,8 @@ import { isCustomReaction, ReactionImage } from './wxw_reaction_image';
 import { NativePickerEmoji } from './wxw_picker_emoji';
 import { PickerImagesContext } from './wxw_picker_image';
 import { limitTrayRows, mountReactionCategories } from './wxw_reaction_categories';
-import { hasReactionRow, isRemoteReaction, selectReactionRows, visibleReactionRows } from './wxw_reaction_state';
-import { fetchReactionAccounts, reactionPath, reactionsPath, updateReaction, useStatusReactions } from './wxw_reaction_store';
+import { hasReactionRow, isRemoteReaction, localReactionName, mergeReactionRows, selectReactionRows, visibleReactionRows } from './wxw_reaction_state';
+import { fetchReactionAccounts, reactionAccountsPath, updateReaction, useStatusReactions } from './wxw_reaction_store';
 import { useReactionTransitions } from './wxw_reaction_transitions';
 import { cachedReactionTray, expireReactionTray, loadReactionTray } from './wxw_reaction_tray';
 
@@ -118,7 +118,8 @@ export function rememberReaction(row) {
   return (dispatch, getState) => {
     const saved = getState().getIn(['settings', 'wxwRecentReactions']);
     const recent = saved?.toJS?.() ?? saved ?? [];
-    const { name, url, static_url } = row;
+    const name = localReactionName(row);
+    const { url, static_url } = getState().emojis?.custom?.[name] ?? row;
     dispatch(
       changeSetting(
         ['wxwRecentReactions'],
@@ -260,7 +261,7 @@ function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
       });
     }
     setPage(null);
-    void dispatch(fetchReactionAccounts(id, row.name))
+    void dispatch(fetchReactionAccounts(id, row.name, row.merged))
       .then((data) => {
         if (active) setPage(data);
       })
@@ -270,7 +271,7 @@ function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
     return () => {
       active = false;
     };
-  }, [id, row.name, open, dispatch]);
+  }, [id, row.name, row.merged, open, dispatch]);
   const peek = () => {
     clear();
     if (!open && !skipFocus.current) {
@@ -292,7 +293,7 @@ function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
     setLoadingMore(true);
     try {
       const { data } = await api().get(
-        reactionPath(id, row.name) + '/accounts',
+        reactionAccountsPath(id, row.name, row.merged),
         { params: { max_id: page.next_max_id } },
       );
       setPage((old) => old === page ? { ...data, accounts: [...page.accounts, ...data.accounts] } : old);
@@ -302,7 +303,8 @@ function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
       setLoadingMore(false);
     }
   };
-  const listOnly = !row.me && isRemoteReaction(row);
+  const reactable = !isRemoteReaction(row) || row.match;
+  const listOnly = !row.me && !reactable;
   const accountsLabel = intl.formatMessage({ id: 'wxw_reactions.accounts', defaultMessage: 'People who reacted' }) + ' ' + row.count;
   const openList = () => {
     clear();
@@ -314,7 +316,7 @@ function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
       style={style}
       inert={leaving}
       aria-hidden={leaving || undefined}
-      data-reactable={!isRemoteReaction(row) || undefined}
+      data-reactable={reactable || undefined}
       ref={anchor}
       onMouseEnter={peek}
       onMouseLeave={leave}
@@ -325,7 +327,7 @@ function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
         type='button'
         aria-label={listOnly ? row.name + ' · ' + accountsLabel : row.me
           ? row.name + ' · ' + intl.formatMessage({ id: 'status.remove_favourite', defaultMessage: 'Remove from favorites' })
-          : intl.formatMessage({ id: 'wxw_reactions.respond', defaultMessage: 'React with {emoji}' }, { emoji: row.name })}
+          : intl.formatMessage({ id: 'wxw_reactions.respond', defaultMessage: 'React with {emoji}' }, { emoji: localReactionName(row) })}
         aria-pressed={listOnly ? undefined : row.me}
         onClick={listOnly ? openList : () => {
           clear();
@@ -391,12 +393,12 @@ function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
   );
 }
 
-function useVisibleReactionRows(rows, id, detailed) {
+function useVisibleReactionRows(rows, id, detailed, merged) {
   const [order, setOrder] = useState(() => ({ id, detailed, names: [] }));
   const sameView = order.id === id && order.detailed === detailed;
   const visible = useMemo(() => visibleReactionRows(
-    rows, sameView ? order.names : [], initialState?.meta.wxw_reaction_order ?? 'auto', detailed ? Infinity : 16,
-  ), [rows, sameView, order.names, detailed]);
+    rows, sameView ? order.names : [], initialState?.meta.wxw_reaction_order ?? 'auto', detailed ? Infinity : 16, merged,
+  ), [rows, sameView, order.names, detailed, merged]);
 
   if (!sameView || visible.length !== order.names.length || visible.some((row, index) => row.name !== order.names[index])) {
     setOrder({ id, detailed, names: visible.map(row => row.name) });
@@ -411,9 +413,12 @@ export function StatusReactionRow(props) {
 function ReactionRow({ id, acct, detailed = false, focusReactions = false, onLogin }) {
   const intl = useIntl();
   const dispatch = useDispatch();
-  const [rows, anchor] = useStatusReactions(id, detailed);
+  const [sources, anchor] = useStatusReactions(id, detailed);
+  const preference = initialState?.meta.wxw_reaction_merge ?? 'auto';
+  const merged = preference === 'always' || (preference === 'auto' && !detailed);
+  const rows = useMemo(() => merged ? mergeReactionRows(sources) : sources, [sources, merged]);
   const own = useSelector(state => state.getIn(['statuses', id, 'wxw_own_reaction']));
-  const visibleRows = useVisibleReactionRows(rows, id, detailed);
+  const visibleRows = useVisibleReactionRows(rows, id, detailed, merged);
   const showChips = hasReactionRow(rows);
   const showPicker = !!me && usesDirectFavouriteButton() && (showChips || reactionBarVisibility === 'always');
   const showRow = showChips || showPicker;
@@ -444,6 +449,8 @@ function ReactionRow({ id, acct, detailed = false, focusReactions = false, onLog
   const toggle = (row) => {
     if (!me) {
       onLogin();
+    } else if (!row.me && own === localReactionName(row)) {
+      return;
     } else if (row.me || own) {
       confirmReaction(intl, dispatch, row.me, () => apply(row));
     } else {

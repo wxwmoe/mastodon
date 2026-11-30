@@ -19,6 +19,12 @@ en:
       arrival: "Arrival order"
       count: "By count"
       available: "Available first"
+    merge:
+      label: "Reaction bar grouping"
+      hint: "Auto combines matching emoji in timelines and shows each source separately on the post detail page."
+      auto: "Auto"
+      always: "Always combine"
+      never: "Show separately"
   simple_form:
     hints:
       defaults:
@@ -44,6 +50,12 @@ ja:
       arrival: "到着順"
       count: "件数順"
       available: "使用可能なものを優先"
+    merge:
+      label: "リアクションのまとめ方"
+      hint: "自動ではタイムラインで一致する絵文字をまとめ、投稿の詳細では配信元ごとに表示します。"
+      auto: "自動"
+      always: "常にまとめる"
+      never: "個別に表示"
   simple_form:
     hints:
       defaults:
@@ -69,6 +81,12 @@ zh-CN:
       arrival: "到达序"
       count: "计数序"
       available: "可用优先"
+    merge:
+      label: "表情回应栏合并"
+      hint: "自动在信息流中合并匹配的表情，在嘟文详情中按来源分开显示。"
+      auto: "自动"
+      always: "始终合并"
+      never: "分开显示"
   simple_form:
     hints:
       defaults:
@@ -94,6 +112,12 @@ zh-HK:
       arrival: "到達序"
       count: "計數序"
       available: "可用優先"
+    merge:
+      label: "表情回應欄合併"
+      hint: "自動在時間軸中合併相符的表情，在嘟文詳情中按來源分開顯示。"
+      auto: "自動"
+      always: "始終合併"
+      never: "分開顯示"
   simple_form:
     hints:
       defaults:
@@ -119,6 +143,12 @@ zh-TW:
       arrival: "到達序"
       count: "計數序"
       available: "可用優先"
+    merge:
+      label: "表情回應欄合併"
+      hint: "自動在時間軸中合併相符的表情，在嘟文詳情中依來源分開顯示。"
+      auto: "自動"
+      always: "一律合併"
+      never: "分開顯示"
   simple_form:
     hints:
       defaults:

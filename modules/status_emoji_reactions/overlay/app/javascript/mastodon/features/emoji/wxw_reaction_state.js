@@ -61,9 +61,33 @@ export const selectReactionRows = createSelector(
 );
 
 export const hasReactionRow = rows => rows.some(row => row.name !== '❤️');
-export const isRemoteReaction = row => row.name.includes('@');
+export const isRemoteReaction = row => (row.sourceName ?? row.name).includes('@');
+export const localReactionName = row => row.match ? row.name.split('@', 1)[0] : row.name;
 
-export function visibleReactionRows(rows, previousNames, mode, limit) {
+export function mergeReactionRows(rows) {
+  if (!rows.some(row => row.match)) return rows;
+  const groups = new Map();
+  for (const row of rows) {
+    const name = localReactionName(row);
+    const previous = groups.get(name);
+    if (!row.match && !previous) {
+      groups.set(name, row);
+      continue;
+    }
+    const representative = previous && row.match ? previous : row;
+    groups.set(name, {
+      ...representative,
+      name,
+      sourceName: representative.sourceName ?? representative.name,
+      merged: true,
+      me: Boolean(row.me || previous?.me),
+      count: row.count + (previous?.count ?? 0),
+    });
+  }
+  return Array.from(groups.values());
+}
+
+function takeReactionRows(rows, previousNames, mode, limit) {
   const remaining = new Map(rows.map(row => [row.name, row]));
   let visible = [];
 
@@ -79,16 +103,29 @@ export function visibleReactionRows(rows, previousNames, mode, limit) {
   if (visible.length < limit && remaining.size) {
     const candidates = Array.from(remaining.values());
     if (mode !== 'arrival') {
-      candidates.sort((a, b) => {
-        const availability = mode === 'available' ? Number(isRemoteReaction(a)) - Number(isRemoteReaction(b)) : 0;
-        return availability || b.count - a.count;
-      });
+      candidates.sort((a, b) => b.count - a.count);
     }
     visible = visible.concat(candidates.slice(0, limit - visible.length));
   }
 
+  return visible;
+}
+
+export function visibleReactionRows(rows, previousNames, mode, limit, ownWithinLimit = false) {
+  let visible;
+  if (mode === 'available') {
+    visible = takeReactionRows(rows.filter(row => !isRemoteReaction(row)), previousNames, mode, limit);
+    if (visible.length < limit) {
+      visible = visible.concat(takeReactionRows(rows.filter(isRemoteReaction), previousNames, mode, limit - visible.length));
+    }
+  } else {
+    visible = takeReactionRows(rows, previousNames, mode, limit);
+  }
   const own = rows.length > limit && rows.find(row => row.me);
-  if (own && !visible.includes(own)) visible.push(own);
+  if (own && !visible.includes(own)) {
+    if (ownWithinLimit) visible.pop();
+    visible.push(own);
+  }
   return visible;
 }
 
@@ -118,6 +155,7 @@ function applyCounts(status, changes) {
     if (!count) rows.delete(name);
     else {
       let row = (before ?? ImmutableMap({ name })).set('count', count);
+      row = change.match ? row.set('match', true) : row.delete('match');
       if (url) row = row.set('url', url);
       if (static_url) row = row.set('static_url', static_url);
       rows.set(name, row);

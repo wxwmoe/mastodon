@@ -8,6 +8,11 @@ class Wxw::StatusReaction < ApplicationRecord
   self.table_name = 'wxw_status_reactions'
   HEART = '❤'
   GROUP_KEY = "COALESCE(wxw_status_reactions.name, '❤')"
+  FIRST_VOTE = <<~SQL.squish.freeze
+    SELECT r.id, r.reacted_at, r.custom_emoji_id FROM wxw_status_reactions r
+    WHERE r.status_id = c.status_id AND COALESCE(r.name, '❤') = c.name AND r.favourite_id IS NOT NULL
+    ORDER BY r.reacted_at, r.id LIMIT 1
+  SQL
 
   belongs_to :account
   belongs_to :favourite, optional: true
@@ -60,11 +65,7 @@ class Wxw::StatusReaction < ApplicationRecord
       LEFT JOIN favourites f ON f.status_id = s.id AND f.account_id = :viewer
       LEFT JOIN wxw_status_reactions mine ON mine.favourite_id = f.id
       LEFT JOIN wxw_status_reaction_counts c ON c.status_id = s.id #{selected_names}
-      LEFT JOIN LATERAL (
-        SELECT r.id, r.reacted_at, r.custom_emoji_id FROM wxw_status_reactions r
-        WHERE r.status_id = s.id AND COALESCE(r.name, '❤') = c.name AND r.favourite_id IS NOT NULL
-        ORDER BY r.reacted_at, r.id LIMIT 1
-      ) first_vote ON TRUE
+      LEFT JOIN LATERAL (#{FIRST_VOTE}) first_vote ON TRUE
       WHERE s.id IN (:ids)
       ORDER BY s.id, first_vote.reacted_at, first_vote.id
     SQL
@@ -76,8 +77,14 @@ class Wxw::StatusReaction < ApplicationRecord
       next unless name
 
       row = { name: public_name(name), count: count }
+      image = assets[emoji_id]
+      if image
+        row[:url] = image.fetch(:url)
+        row[:static_url] = image.fetch(:static_url)
+      end
       row[:me] = true if selected
-      snapshot[:reactions] << row.merge(assets.fetch(emoji_id, {}))
+      row[:match] = true if image && image[:match]
+      snapshot[:reactions] << row
     end
   end
 
@@ -86,7 +93,7 @@ class Wxw::StatusReaction < ApplicationRecord
     return { reactions: [], seq: flags.fetch('wxw_reaction_seq') } unless flags['wxw_counter_key']
 
     # Share counts and image lookups across recipients of the same original.
-    Rails.cache.fetch("wxw/reaction-fan-out/v2/#{id}/#{flags.fetch('wxw_counter_key')}", expires_in: 1.minute) do
+    Rails.cache.fetch("wxw/reaction-fan-out/v3/#{id}/#{flags.fetch('wxw_counter_key')}", expires_in: 1.minute) do
       snapshots([id])[id]
     end
   end
@@ -94,11 +101,54 @@ class Wxw::StatusReaction < ApplicationRecord
   def self.assets_by_id(ids)
     return {} if ids.empty?
 
-    emojis = CustomEmoji.where(id: ids.uniq).index_by(&:id)
-    variants = emojis.values.filter_map(&:domain).uniq.index_with { |domain| DomainBlock.domain_variants(domain) }
+    emojis = available_emojis(CustomEmoji.where(id: ids.uniq))
+    matches = local_matches(emojis)
+    emojis.to_h do |emoji|
+      image = asset(emoji, blocked: false)
+      image[:match] = true if matches.key?(emoji.id)
+      [emoji.id, image]
+    end
+  end
+
+  def self.available_emojis(emojis)
+    enabled = emojis.reject(&:disabled?)
+    variants = enabled.filter_map(&:domain).uniq.index_with { |domain| DomainBlock.domain_variants(domain) }
     rules = DomainBlock.where(domain: variants.values.flatten.uniq).pluck(:domain, :reject_media).to_h
     blocked = variants.transform_values { |domains| rules[domains.find { |domain| rules.key?(domain) }] }
-    emojis.transform_values { |emoji| asset(emoji, blocked: blocked[emoji.domain]) }
+    enabled.reject { |emoji| blocked[emoji.domain] }
+  end
+
+  def self.local_matches(available)
+    remote = available.select { |emoji| emoji.domain && emoji.image_file_size.to_i.positive? }
+    return {} if remote.empty?
+
+    local = CustomEmoji.listed.where(shortcode: remote.map(&:shortcode).uniq).index_by(&:shortcode)
+    remote.each_with_object({}) do |emoji, matches|
+      candidate = local[emoji.shortcode]
+      matches[emoji.id] = candidate if candidate&.image_file_size == emoji.image_file_size
+    end
+  end
+
+  def self.local_match_for(status, key)
+    emoji_id = where(status_id: status.id).where.not(favourite_id: nil).where("#{GROUP_KEY} = ?", key).order(:reacted_at, :id).pick(:custom_emoji_id)
+    return unless emoji_id
+
+    remote = available_emojis(CustomEmoji.where(id: emoji_id))
+    local_matches(remote)[emoji_id] if remote.first && self.key(remote.first) == key
+  end
+
+  def self.merged_keys(status, key)
+    return [key] unless key.match?(/\A:[\w+-]+:\z/)
+
+    pattern = ":#{sanitize_sql_like(public_name(key))}@%:"
+    votes = Wxw::StatusReactionCount.from('wxw_status_reaction_counts c')
+                                    .joins("JOIN LATERAL (#{FIRST_VOTE}) first_vote ON TRUE")
+                                    .where('c.status_id = ? AND c.name LIKE ?', status.id, pattern)
+                                    .pluck('c.name', 'first_vote.custom_emoji_id')
+    return [key] if votes.empty?
+
+    matches = local_matches(available_emojis(CustomEmoji.where(id: votes.map(&:last).uniq)))
+    [key] + votes.filter_map { |name, id| name if matches.key?(id) }
   end
 
   def self.asset(emoji, blocked: emoji&.domain && DomainBlock.reject_media?(emoji.domain))
