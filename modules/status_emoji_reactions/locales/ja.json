@@ -6,7 +6,7 @@
   "wxw_reactions.change": "リアクションを変更",
   "wxw_reactions.edit": "絵文字パレットを編集",
   "wxw_reactions.accounts": "リアクションしたユーザー",
-  "wxw_reactions.more": "さらに表示",
+  "wxw_reactions.more_accounts": "リアクションしたユーザーをさらに表示（残り約{count, number}人）",
   "wxw_reactions.more_types": "もっと！",
   "wxw_reactions.respond": "{emoji} でリアクション",
   "wxw_reactions.confirm_remove": "リアクションを取り消しますか？",

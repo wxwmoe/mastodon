@@ -6,7 +6,7 @@
   "wxw_reactions.change": "更换回应",
   "wxw_reactions.edit": "编辑表情符号托盘",
   "wxw_reactions.accounts": "使用此回应的用户",
-  "wxw_reactions.more": "加载更多",
+  "wxw_reactions.more_accounts": "显示更多回应者（剩余约 {count, number} 人）",
   "wxw_reactions.more_types": "更多！",
   "wxw_reactions.respond": "用 {emoji} 回应",
   "wxw_reactions.confirm_remove": "要取消回应吗？",

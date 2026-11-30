@@ -1,6 +1,6 @@
 import { cloneElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useIntl, FormattedMessage } from 'react-intl';
+import { useIntl, FormattedMessage, FormattedNumber } from 'react-intl';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
 
@@ -26,7 +26,7 @@ import { isCustomReaction, ReactionImage } from './wxw_reaction_image';
 import { NativePickerEmoji, nativePickerName } from './wxw_picker_emoji';
 import { PickerImagesContext } from './wxw_picker_image';
 import { limitTrayRows, mountReactionCategories } from './wxw_reaction_categories';
-import { hasReactionRow, isRemoteReaction, localReactionName, mergeReactionRows, selectReactionRows, visibleReactionRows } from './wxw_reaction_state';
+import { hasReactionRow, isRemoteReaction, localReactionName, mergeReactionRows, reactionRowKey, selectReactionRows, visibleReactionRows } from './wxw_reaction_state';
 import { fetchReactionAccounts, reactionAccountsPath, updateReaction, useStatusReactions } from './wxw_reaction_store';
 import { useReactionTransitions } from './wxw_reaction_transitions';
 import { cachedReactionTray, expireReactionTray, loadReactionTray } from './wxw_reaction_tray';
@@ -225,44 +225,35 @@ function FavouriteTrayTrigger({ id, children }) {
   return <ReactionPicker trigger={children} title={title} currentReaction={own} onPick={row => dispatch(updateReaction(id, row, false))} />;
 }
 
-function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
+function focusAfterPaging(link) {
+  // Removing the focused paging button returns focus to the document body.
+  if (link && document.activeElement === document.body) link.focus();
+}
+
+function ReactionAccounts({ id, row, pin }) {
   const intl = useIntl();
   const dispatch = useDispatch();
+  const [source] = useState(row);
+  const groupBytes = source.groupKey ? source.bytes : undefined;
   const [page, setPage] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const loading = useRef(null);
+  const moreButton = useRef(null);
   const [nativeName, setNativeName] = useState('');
-  const [panel, setPanel] = useState(null);
-  const anchor = useRef(null);
-  const counter = useRef(null);
-  const delay = useRef(null);
-  const skipFocus = useRef(false);
-  const clear = () => clearTimeout(delay.current);
-  const close = useCallback((restore) => {
-    clear();
-    show(row.name, null);
-    if (restore) {
-      skipFocus.current = true;
-      counter.current?.focus();
-      skipFocus.current = false;
+  useLayoutEffect(() => {
+    if (moreButton.current?.matches(':focus-visible')) {
+      const panel = moreButton.current.closest('[role="dialog"]');
+      panel.scrollTop = panel.scrollHeight;
     }
-  }, [row.name, show]);
-  useEffect(() => () => clear(), []);
+  }, [page]);
   useEffect(() => {
-    if (leaving) close(false);
-  }, [leaving, close]);
-  useEffect(() => {
-    if (open === 'list') panel?.focus({ preventScroll: true });
-  }, [open, panel]);
-  useEffect(() => {
-    if (!open) return;
     let active = true;
-    if (!isCustomReaction(row.name)) {
-      void nativeReactionName(row.name).then((name) => {
+    if (!isCustomReaction(source.name)) {
+      void nativeReactionName(source.name).then((name) => {
         if (active) setNativeName(name);
       });
     }
-    setPage(null);
-    void dispatch(fetchReactionAccounts(id, row.name, row.merged))
+    void dispatch(fetchReactionAccounts(id, source.name, source.merged, groupBytes))
       .then((data) => {
         if (active) setPage(data);
       })
@@ -271,12 +262,98 @@ function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
       });
     return () => {
       active = false;
+      loading.current?.abort();
     };
-  }, [id, row.name, row.merged, open, dispatch]);
+  }, [id, source, groupBytes, dispatch]);
+  const loadMore = async ({ currentTarget: button }) => {
+    if (!page?.next_max_id || loadingMore || loading.current) return;
+    pin();
+    const request = new AbortController();
+    loading.current = request;
+    setLoadingMore(true);
+    try {
+      const { data } = await api().get(reactionAccountsPath(id, source.name, source.merged, groupBytes), {
+        params: { max_id: page.next_max_id, limit: 40 }, signal: request.signal,
+      });
+      if (request.signal.aborted) return;
+      const focusAccount = !data.next_max_id && document.activeElement === button
+        ? data.accounts[0] ?? page.accounts.at(-1)
+        : undefined;
+      setPage({ ...data, accounts: [...page.accounts, ...data.accounts], focusAccountId: focusAccount?.id });
+    } catch (err) {
+      if (!request.signal.aborted) dispatch(showAlertForError(err));
+    } finally {
+      loading.current = null;
+      if (!request.signal.aborted) setLoadingMore(false);
+    }
+  };
+  const remaining = page?.next_max_id ? Math.max(1, row.count - page.accounts.length) : 0;
+  return (
+    <>
+      <div className='wxw-reaction-users__emoji'>
+        <ReactionImage row={source} decorative />
+        <small>{isCustomReaction(source.name) ? ':' + localReactionName(source) + ':' : nativeName}</small>
+      </div>
+      <div className='wxw-reaction-users__accounts'>
+        {page?.accounts.map((a) => (
+          <a key={a.id} href={'/@' + a.acct} title={'@' + a.acct} ref={a.id === page.focusAccountId ? focusAfterPaging : undefined}>
+            <Avatar account={a} size={20} />
+            <CustomEmojiProvider emojis={a.emojis ?? []}>
+              <AnimateEmojiProvider as='span'>
+                {textToEmojis(a.display_name || a.acct.split('@')[0])}
+              </AnimateEmojiProvider>
+            </CustomEmojiProvider>
+          </a>
+        ))}
+        {remaining > 0 && (
+          <div className='wxw-reaction-more'>
+            <button
+              ref={moreButton}
+              type='button'
+              aria-disabled={loadingMore}
+              aria-busy={loadingMore}
+              aria-label={intl.formatMessage({ id: 'wxw_reactions.more_accounts', defaultMessage: 'Show more people who reacted (about {count, number} remaining)' }, { count: remaining })}
+              onClick={loadMore}
+            >
+              <FormattedNumber value={remaining} signDisplay='always' />
+            </button>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
+  const intl = useIntl();
+  const [panel, setPanel] = useState(null);
+  const anchor = useRef(null);
+  const counter = useRef(null);
+  const delay = useRef(null);
+  const skipFocus = useRef(false);
+  const key = reactionRowKey(row);
+  const label = row.label ?? localReactionName(row);
+  const clear = () => clearTimeout(delay.current);
+  const close = useCallback((restore) => {
+    clear();
+    show(key, null);
+    if (restore) {
+      skipFocus.current = true;
+      counter.current?.focus();
+      skipFocus.current = false;
+    }
+  }, [key, show]);
+  useEffect(() => () => clear(), []);
+  useEffect(() => {
+    if (leaving) close(false);
+  }, [leaving, close]);
+  useEffect(() => {
+    if (open === 'list' && panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
+  }, [open, panel]);
   const peek = () => {
     clear();
     if (!open && !skipFocus.current) {
-      delay.current = setTimeout(() => show(row.name, 'peek'), 250);
+      delay.current = setTimeout(() => show(key, 'peek'), 250);
     }
   };
   const leave = ({ relatedTarget }) => {
@@ -289,27 +366,12 @@ function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
       if (!regions.some(el => el?.matches(':hover, :focus-within'))) close(false);
     }, 200);
   };
-  const more = async () => {
-    if (!page?.next_max_id || loadingMore) return;
-    setLoadingMore(true);
-    try {
-      const { data } = await api().get(
-        reactionAccountsPath(id, row.name, row.merged),
-        { params: { max_id: page.next_max_id } },
-      );
-      setPage((old) => old === page ? { ...data, accounts: [...page.accounts, ...data.accounts] } : old);
-    } catch (err) {
-      dispatch(showAlertForError(err));
-    } finally {
-      setLoadingMore(false);
-    }
-  };
   const reactable = !isRemoteReaction(row) || row.match;
-  const listOnly = !row.me && !reactable;
+  const listOnly = !reactable && (row.merged || !row.me);
   const accountsLabel = intl.formatMessage({ id: 'wxw_reactions.accounts', defaultMessage: 'People who reacted' }) + ' ' + row.count;
   const openList = () => {
     clear();
-    show(row.name, open === 'list' ? null : 'list');
+    show(key, open === 'list' ? null : 'list');
   };
   return (
     <animated.span
@@ -326,8 +388,8 @@ function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
     >
       <button
         type='button'
-        aria-label={listOnly ? row.name + ' · ' + accountsLabel : row.me
-          ? row.name + ' · ' + intl.formatMessage({ id: 'status.remove_favourite', defaultMessage: 'Remove from favorites' })
+        aria-label={listOnly ? label + ' · ' + accountsLabel : row.me
+          ? label + ' · ' + intl.formatMessage({ id: 'status.remove_favourite', defaultMessage: 'Remove from favorites' })
           : intl.formatMessage({ id: 'wxw_reactions.respond', defaultMessage: 'React with {emoji}' }, { emoji: localReactionName(row) })}
         aria-pressed={listOnly ? undefined : row.me}
         onClick={listOnly ? openList : () => {
@@ -369,27 +431,7 @@ function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
               onFocus={clear}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className='wxw-reaction-users__emoji'>
-                <ReactionImage row={row} decorative />
-                <small>{isCustomReaction(row.name) ? ':' + row.name + ':' : nativeName}</small>
-              </div>
-              <div className='wxw-reaction-users__accounts'>
-                {page?.accounts.map((a) => (
-                  <a key={a.id} href={'/@' + a.acct} title={'@' + a.acct}>
-                    <Avatar account={a} size={20} />
-                    <CustomEmojiProvider emojis={a.emojis ?? []}>
-                      <AnimateEmojiProvider as='span'>
-                        {textToEmojis(a.display_name || a.acct.split('@')[0])}
-                      </AnimateEmojiProvider>
-                    </CustomEmojiProvider>
-                  </a>
-                ))}
-                {open === 'list' && page?.next_max_id && (
-                  <button type='button' disabled={loadingMore} onClick={more}>
-                    <FormattedMessage id='wxw_reactions.more' defaultMessage='Load more' />
-                  </button>
-                )}
-              </div>
+              <ReactionAccounts id={id} row={row} pin={() => show(key, 'list')} />
             </div>
           )}
         </Popover>
@@ -398,21 +440,32 @@ function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
   );
 }
 
-function useVisibleReactionRows(rows, id, detailed, merged) {
-  const [order, setOrder] = useState(() => ({ id, detailed, names: [] }));
+function useVisibleReactionRows(sources, id, detailed, merged) {
+  const [order, setOrder] = useState(() => ({ id, detailed, names: [], labels: new Map() }));
   const sameView = order.id === id && order.detailed === detailed;
+  const previousLabels = sameView ? order.labels : undefined;
+  const rows = useMemo(() => merged ? mergeReactionRows(sources, previousLabels) : sources, [sources, merged, previousLabels]);
   const visible = useMemo(() => visibleReactionRows(
     rows, sameView ? order.names : [], initialState?.meta.wxw_reaction_order ?? 'auto', detailed ? Infinity : 16, merged,
   ), [rows, sameView, order.names, detailed, merged]);
+  const labels = useMemo(() => {
+    const shown = new Set(visible.map(reactionRowKey));
+    const next = new Map();
+    for (const { groupKey, label } of rows) {
+      if (groupKey && (shown.has(groupKey) || previousLabels?.has(groupKey))) next.set(groupKey, label);
+    }
+    return next;
+  }, [rows, visible, previousLabels]);
 
-  if (!sameView || visible.length !== order.names.length || visible.some((row, index) => row.name !== order.names[index])) {
-    setOrder({ id, detailed, names: visible.map(row => row.name) });
+  if (!sameView || labels.size !== order.labels.size || Array.from(labels).some(([key, value]) => order.labels.get(key) !== value) ||
+      visible.length !== order.names.length || visible.some((row, index) => reactionRowKey(row) !== order.names[index])) {
+    setOrder({ id, detailed, names: visible.map(reactionRowKey), labels });
   }
-  return visible;
+  return [rows, visible];
 }
 
 export function StatusReactionRow(props) {
-  return reactionBarVisibility === 'never' ? null : <ReactionRow {...props} />;
+  return reactionBarVisibility === 'never' ? null : <ReactionRow key={props.id} {...props} />;
 }
 
 function ReactionRow({ id, acct, detailed = false, focusReactions = false, onLogin }) {
@@ -421,9 +474,8 @@ function ReactionRow({ id, acct, detailed = false, focusReactions = false, onLog
   const [sources, anchor] = useStatusReactions(id, detailed);
   const preference = initialState?.meta.wxw_reaction_merge ?? 'auto';
   const merged = preference === 'always' || (preference === 'auto' && !detailed);
-  const rows = useMemo(() => merged ? mergeReactionRows(sources) : sources, [sources, merged]);
   const own = useSelector(state => state.getIn(['statuses', id, 'wxw_own_reaction']));
-  const visibleRows = useVisibleReactionRows(rows, id, detailed, merged);
+  const [rows, visibleRows] = useVisibleReactionRows(sources, id, detailed, merged);
   const showChips = hasReactionRow(rows);
   const showPicker = !!me && usesDirectFavouriteButton() && (showChips || reactionBarVisibility === 'always');
   const showRow = showChips || showPicker;
@@ -466,11 +518,11 @@ function ReactionRow({ id, acct, detailed = false, focusReactions = false, onLog
     <div className='reactions-bar wxw-reaction-row' data-wxw-emoji-preview='off' id={detailed && showRow ? 'reactions' : undefined} ref={anchor} tabIndex={detailed && showRow ? -1 : undefined} onClick={(e) => e.stopPropagation()}>
       {transitions(({ scale }, row, { phase }) => (
         <ReactionChip
-          key={row.name}
+          key={reactionRowKey(row)}
           id={id}
           row={row}
           toggle={toggle}
-          open={phase !== 'leave' && preview?.key === row.name ? preview.mode : null}
+          open={phase !== 'leave' && preview?.key === reactionRowKey(row) ? preview.mode : null}
           show={show}
           style={{ transform: scale.to(value => `scale(${value})`) }}
           leaving={phase === 'leave'}

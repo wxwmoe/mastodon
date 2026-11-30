@@ -163,12 +163,19 @@ test('coalesces only matching snapshots and emits one ordered payload per post a
   v.start(['1', '2']);
   s.publish(['2', true]);
   s.publish(['1', false, [{ count: 1, name: 'cat@peer.test' }], '20']);
-  s.publish(['1', false, [{ match: true, static_url: '/s', count: 4, url: '/a', name: 'cat@peer.test' }, { count: 2, name: '🎉', match: false }], '20']);
-  s.publish(['1', false, [{ count: 0, name: 'cat@peer.test', match: true }], '21']);
+  s.publish(['1', false, [
+    { match: true, bytes: 321, static_url: '/s', count: 4, url: '/a', name: 'cat@peer.test' },
+    { count: 2, name: '🎉', match: false },
+    { name: 'fox@peer.test', url: '/b', bytes: 456, count: 1 },
+    { name: 'fox@other.test', url: '/c', count: 1 },
+    { name: 'fox@empty.test', url: '/d', bytes: 0, count: 1 },
+    { name: 'blocked@other.test', bytes: 123, count: 1 },
+  ], '20']);
+  s.publish(['1', false, [{ count: 0, name: 'cat@peer.test', bytes: 321, match: true }], '21']);
   release(['scores', [0]]);
   await turn();
   assert.deepEqual(frames, [
-    '{"reactions":[{"name":"cat@peer.test","count":4,"url":"/a","static_url":"/s","match":true},{"name":"🎉","count":2}],"seq":"20"}',
+    '{"reactions":[{"name":"cat@peer.test","count":4,"url":"/a","static_url":"/s","bytes":321,"match":true},{"name":"🎉","count":2},{"name":"fox@peer.test","count":1,"url":"/b","bytes":456},{"name":"fox@other.test","count":1,"url":"/c"},{"name":"fox@empty.test","count":1,"url":"/d"},{"name":"blocked@other.test","count":1}],"seq":"20"}',
     '{"reactions":[{"name":"cat@peer.test","count":0}],"seq":"21"}',
   ]);
   v.close();

@@ -81,20 +81,32 @@ export const hasReactionRow = rows => rows.some(row => row.name !== '❤️');
 export const isRemoteReaction = row => (row.sourceName ?? row.name).includes('@');
 export const localReactionName = row => row.match ? row.name.split('@', 1)[0] : row.name;
 
-export function mergeReactionRows(rows) {
-  if (!rows.some(row => row.match)) return rows;
+export function reactionGroupKey(name, bytes, match) {
+  const at = name.indexOf('@');
+  if (at < 0) return name;
+  const shortcode = name.slice(0, at);
+  if (match) return shortcode;
+  return Number.isSafeInteger(bytes) && bytes > 0 ? shortcode + ':' + bytes : name;
+}
+
+export const reactionRowKey = row => row.groupKey ?? row.name;
+
+export function mergeReactionRows(rows, labels) {
+  if (!rows.some(row => row.match || (row.bytes > 0 && isRemoteReaction(row)))) return rows;
   const groups = new Map();
   for (const row of rows) {
-    const name = localReactionName(row);
-    const previous = groups.get(name);
-    if (!row.match && !previous) {
-      groups.set(name, row);
+    const key = reactionGroupKey(row.name, row.bytes, row.match);
+    const previous = groups.get(key);
+    if (key === row.name && !previous) {
+      groups.set(key, row);
       continue;
     }
-    const representative = previous && row.match ? previous : row;
-    groups.set(name, {
+    const remoteOnly = !row.match && key !== row.name;
+    const representative = key === row.name ? row : previous ?? row;
+    groups.set(key, {
       ...representative,
-      name,
+      name: remoteOnly ? representative.name : key,
+      ...(remoteOnly && { groupKey: key, label: labels?.get(key) ?? representative.name }),
       sourceName: representative.sourceName ?? representative.name,
       merged: true,
       me: Boolean(row.me || previous?.me),
@@ -105,7 +117,7 @@ export function mergeReactionRows(rows) {
 }
 
 function takeReactionRows(rows, previousNames, mode, limit) {
-  const remaining = new Map(rows.map(row => [row.name, row]));
+  const remaining = new Map(rows.map(row => [reactionRowKey(row), row]));
   let visible = [];
 
   for (const name of previousNames) {
@@ -171,6 +183,7 @@ function applyCounts(status, changes) {
     if (!count) rows.delete(name);
     else {
       let row = (before ?? ImmutableMap({ name })).set('count', count);
+      row = Number.isSafeInteger(change.bytes) && change.bytes > 0 ? row.set('bytes', change.bytes) : row.delete('bytes');
       row = change.match ? row.set('match', true) : row.delete('match');
       if (url) row = row.set('url', url);
       if (static_url) row = row.set('static_url', static_url);

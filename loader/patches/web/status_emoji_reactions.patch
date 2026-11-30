@@ -500,7 +500,7 @@
  }
  
  export interface ApiStatusJSON {
-+  wxw_reactions?: { name: string; count: number; url?: string; static_url?: string; me?: true; match?: true }[];
++  wxw_reactions?: { name: string; count: number; url?: string; static_url?: string; bytes?: number; me?: true; match?: true }[];
 +  wxw_reaction_seq?: string;
 +  wxw_legacy_favourite?: true;
    id: string;

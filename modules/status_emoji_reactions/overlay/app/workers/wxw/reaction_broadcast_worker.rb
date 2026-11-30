@@ -138,7 +138,7 @@ class Wxw::ReactionBroadcastWorker
         by_name = counts.to_h { |_id, _visibility, name, count, _seq| [name, count] }
         entries.each do |row, _stamp|
           row[:count] = by_name.fetch(row.fetch(:name))
-          row.except!(:url, :static_url, :match) if row[:count].zero?
+          row.except!(:url, :static_url, :bytes, :match) if row[:count].zero?
         end
         post = [id.to_s, { reactions: entries, seq: counts.first.last }]
         post << 1 unless %w(public unlisted).include?(Status.visibilities.key(counts.first[1]))

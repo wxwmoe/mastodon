@@ -17,6 +17,8 @@ import { fetchReactionAccounts, updateReaction, useStatusReactions } from '../wx
 import { StatusReactionPicker, StatusReactionRow } from '../wxw_reactions';
 
 const getInitialState = vi.hoisted(() => vi.fn());
+const getPage = vi.hoisted(() => vi.fn());
+vi.mock('@/mastodon/api', async original => ({ ...await original(), default: () => ({ get: getPage }) }));
 vi.mock('@/mastodon/initial_state', async original => ({
   ...await original(),
   me: '1',
@@ -24,12 +26,13 @@ vi.mock('@/mastodon/initial_state', async original => ({
   get reactionBarVisibility() { return getInitialState()?.meta.wxw_reaction_bar ?? 'auto'; },
 }));
 vi.mock('@/mastodon/actions/settings', async original => ({ ...await original(), changeSetting: vi.fn(() => ({ type: 'SETTING_CHANGE' })) }));
-vi.mock('../wxw_reaction_store', () => ({
+vi.mock('../wxw_reaction_store', async original => ({
+  reactionAccountsPath: (await original()).reactionAccountsPath,
   fetchReactionAccounts: vi.fn(),
   updateReaction: vi.fn(() => async () => true),
   useStatusReactions: vi.fn(id => [useSelector(state => selectReactionRows(state, id)), null]),
 }));
-vi.mock('../wxw_reaction_image', () => ({ ReactionImage: () => null, isCustomReaction: () => true }));
+vi.mock('../wxw_reaction_image', () => ({ ReactionImage: ({ row }) => row.url ? <img src={row.url} alt='' /> : null, isCustomReaction: () => true }));
 vi.mock('@/mastodon/features/compose/containers/emoji_picker_dropdown_container', () => ({
   default: function Picker({ onPickEmoji, trigger, triggerTitle }) {
     const [open, setOpen] = useState(false);
@@ -87,6 +90,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   getInitialState.mockReset();
+  getPage.mockReset();
   vi.clearAllMocks();
 });
 
@@ -101,11 +105,12 @@ it.each([
   expect(counts.map(button => button.getAttribute('aria-label').split(' ').at(-1))).toEqual(grouped ? ['5', '1'] : ['3', '2', '1']);
   expect(screen.getAllByRole('button', { pressed: true })).toHaveLength(1);
   await act(async () => { fireEvent.click(counts[0]); });
-  expect(fetchReactionAccounts).toHaveBeenCalledWith('1', grouped ? 'cat' : remote.name, grouped || undefined);
+  expect(fetchReactionAccounts).toHaveBeenCalledWith('1', grouped ? 'cat' : remote.name, grouped || undefined, undefined);
+  expect(screen.getByRole('dialog').querySelector('small')?.textContent).toBe(':cat:');
 });
 
-it('fills the timeline with 16 merged chips and shows More only for additional groups', () => {
-  const copies = Array.from({ length: 22 }, (_, i) => ({ name: 'cat@site' + i, count: 1, match: true }));
+it.each([true, undefined])('fills the timeline with 16 merged chips and shows More only for additional groups (match=%s)', match => {
+  const copies = Array.from({ length: 22 }, (_, i) => ({ name: 'cat@site' + i, count: 1, bytes: 120, match }));
   const others = Array.from({ length: 16 }, (_, i) => 'other' + i);
   const more = () => screen.queryByRole('link', { name: messages['wxw_reactions.more_types'] });
   const counts = () => screen.getAllByRole('button', { name: new RegExp('^' + messages['wxw_reactions.accounts'] + ' ') });
@@ -117,6 +122,170 @@ it('fills the timeline with 16 merged chips and shows More only for additional g
   expect(counts()).toHaveLength(16);
   expect(more()).toBeTruthy();
   expect(screen.getByRole('button', { pressed: true }).getAttribute('aria-label')).toContain('other15');
+});
+
+it.each([['auto', false, true], ['always', true, true], ['auto', true, false], ['never', false, false]])(
+  'uses %s for remote-only groups in detail=%s', async (mode, detailed, merged) => {
+    getInitialState.mockReturnValue({ meta: { wxw_reaction_merge: mode } });
+    fetchReactionAccounts.mockReturnValue(async () => ({ accounts: [] }));
+    const first = { name: 'cat@a.test', bytes: 40, count: 1 };
+    mount(null, [first, { name: 'cat@b.test', bytes: 40, count: 3 }, { name: 'cat@c.test', bytes: 41, count: 2 }], undefined, detailed);
+    const label = messages['wxw_reactions.accounts'];
+    const button = screen.getByRole('button', { name: first.name + ' · ' + label + (merged ? ' 4' : ' 1') });
+    await act(async () => fireEvent.click(button));
+    expect(screen.getByText(':' + first.name + ':')).toBeTruthy();
+    expect(fetchReactionAccounts).toHaveBeenCalledWith('1', first.name, merged || undefined, merged ? first.bytes : undefined);
+    expect(updateReaction).not.toHaveBeenCalled();
+  },
+);
+
+it('keeps the first remote label until the entire group disappears and reads accounts from a live source', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  fetchReactionAccounts.mockImplementation((_id, name) => async () => ({
+    accounts: [{ id: '2', acct: 'reader@' + name.split('@')[1], display_name: 'Reader', avatar: '/avatar.png', avatar_static: '/avatar.png' }],
+  }));
+  const a = { name: 'cat@a.test', count: 2, bytes: 40, url: '/a.gif' };
+  const b = { name: 'cat@b.test', count: 1, bytes: 40, url: '/b.gif' };
+  const store = mount(null, [a]);
+  const change = (...reactions) => act(() => store.dispatch({ type: 'WXW_REACTION_UPDATE', reactions }));
+  const chip = (name, count) => screen.getByRole('button', { name: name + ' · ' + messages['wxw_reactions.accounts'] + ' ' + count });
+  change(b);
+  fireEvent.mouseOver(chip(a.name, 3), { relatedTarget: document.body });
+  await act(() => vi.advanceTimersByTimeAsync(250));
+  expect(fetchReactionAccounts).toHaveBeenCalledExactlyOnceWith('1', a.name, true, a.bytes);
+  act(() => store.dispatch({ type: 'WXW_REACTION_SNAPSHOT', snapshot: { reactions: [b, a] } }));
+  expect(chip(a.name, 3)).toBeTruthy();
+  change({ name: a.name, count: 0 });
+  expect(screen.getByText(':' + a.name + ':')).toBeTruthy();
+  expect(screen.getByRole('dialog').querySelector('img').getAttribute('src')).toBe(a.url);
+  fireEvent.click(screen.getByRole('button', { name: messages['wxw_reactions.accounts'] + ' 1' }));
+  expect(screen.getByText(':' + a.name + ':')).toBeTruthy();
+  expect(screen.getByTitle('@reader@a.test')).toBeTruthy();
+  expect(fetchReactionAccounts).toHaveBeenCalledTimes(1);
+  fireEvent.click(chip(a.name, 1));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await act(async () => fireEvent.click(chip(a.name, 1)));
+  expect(fetchReactionAccounts).toHaveBeenLastCalledWith('1', b.name, true, b.bytes);
+  expect(screen.getByText(':' + b.name + ':')).toBeTruthy();
+  expect(screen.getByTitle('@reader@b.test')).toBeTruthy();
+  expect(screen.getByRole('dialog').querySelector('img').getAttribute('src')).toBe(b.url);
+  change({ name: b.name, count: 0 });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: /cat@a.test/ })).toBeNull();
+  change(b, a);
+  expect(chip(b.name, 3)).toBeTruthy();
+  expect(updateReaction).not.toHaveBeenCalled();
+});
+
+it('remembers a remote label only after the group is shown and keeps it through a temporary overflow', () => {
+  getInitialState.mockReturnValue({ meta: { wxw_reaction_order: 'available' } });
+  const local = Array.from({ length: 16 }, (_, i) => ({ name: 'local' + i, count: 1 }));
+  const a = { name: 'cat@a.test', bytes: 40, count: 1 };
+  const b = { ...a, name: 'cat@b.test' };
+  const c = { ...a, name: 'cat@c.test' };
+  const store = mount(null, [...local, a, b]);
+  const change = (...reactions) => act(() => store.dispatch({ type: 'WXW_REACTION_UPDATE', reactions }));
+  const label = () => screen.queryByRole('button', { name: /^cat@/ })?.getAttribute('aria-label');
+  expect(label()).toBeUndefined();
+  change({ ...a, count: 0 }, { ...local[0], count: 0 });
+  expect(label()).toContain(b.name);
+  change(local[0], c);
+  expect(label()).toBeUndefined();
+  change({ ...b, count: 0 }, { ...local[0], count: 0 });
+  expect(label()).toContain(b.name);
+});
+
+function roster(start, length) {
+  return Array.from({ length }, (_, i) => {
+    const id = String(start + i);
+    return { id, acct: 'user' + id, display_name: 'User ' + id, avatar: '/avatar.png', avatar_static: '/avatar.png' };
+  });
+}
+
+it.each(['hover', 'click'])('keeps focus while paging with +N from the %s preview', async entry => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  fetchReactionAccounts.mockReturnValue(async () => ({ accounts: roster(1, 10), next_max_id: '100' }));
+  getPage.mockResolvedValueOnce({ data: { accounts: roster(11, 40), next_max_id: '60' } })
+    .mockResolvedValueOnce({ data: { accounts: roster(51, 2), next_max_id: null } });
+  const store = mount(null, [{ name: 'cat@a.test', bytes: 40, count: 1 }, { name: 'cat@b.test', bytes: 40, count: 52 }]);
+  const trigger = screen.getByRole('button', { name: messages['wxw_reactions.accounts'] + ' 53' });
+  if (entry === 'hover') {
+    fireEvent.mouseOver(trigger, { relatedTarget: document.body });
+    await act(() => vi.advanceTimersByTimeAsync(250));
+  } else {
+    await act(async () => fireEvent.click(trigger));
+  }
+  expect(screen.getByText('+43')).toBeTruthy();
+  expect(getPage).not.toHaveBeenCalled();
+  act(() => store.dispatch({ type: 'WXW_REACTION_UPDATE', reactions: [{ name: 'cat@a.test', count: 0 }] }));
+  const more = screen.getByText('+42');
+  act(() => more.focus());
+  await act(async () => fireEvent.click(more));
+  expect(document.activeElement).toBe(screen.getByText('+2'));
+  expect(screen.getByTitle('@user1')).toBeTruthy();
+  expect(screen.getByTitle('@user50')).toBeTruthy();
+  expect(getPage).toHaveBeenCalledExactlyOnceWith('/api/v1/wxw/statuses/1/reactions/cat/accounts?merged=true&bytes=40',
+    { params: { max_id: '100', limit: 40 }, signal: expect.anything() });
+  fireEvent.mouseOut(screen.getByRole('dialog'), { relatedTarget: document.body });
+  await act(() => vi.advanceTimersByTimeAsync(250));
+  await act(async () => fireEvent.click(screen.getByText('+2')));
+  expect(getPage).toHaveBeenLastCalledWith('/api/v1/wxw/statuses/1/reactions/cat/accounts?merged=true&bytes=40',
+    { params: { max_id: '60', limit: 40 }, signal: expect.anything() });
+  expect(screen.getByTitle('@user52')).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByTitle('@user51'));
+  expect(screen.queryByText(/^\+\d+$/)).toBeNull();
+  expect(fetchReactionAccounts).toHaveBeenCalledTimes(1);
+});
+
+it('uses the cursor even when the displayed count is stale in either direction', async () => {
+  fetchReactionAccounts.mockReturnValue(async () => ({ accounts: roster(1, 10), next_max_id: '99' }));
+  getPage.mockResolvedValueOnce({ data: { accounts: roster(11, 1), next_max_id: null } });
+  const store = mount(null, [{ name: 'cat', count: 8 }]);
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: messages['wxw_reactions.accounts'] + ' 8' })));
+  expect(screen.getByText('+1')).toBeTruthy();
+  act(() => store.dispatch({ type: 'WXW_REACTION_UPDATE', reactions: [{ name: 'cat', count: 60 }] }));
+  await act(async () => fireEvent.click(screen.getByText('+50')));
+  expect(screen.getByTitle('@user11')).toBeTruthy();
+  expect(screen.queryByText(/^\+\d+$/)).toBeNull();
+});
+
+it.each([
+  ['an empty final page', [], false, '@user10'],
+  ['focus moved during the request', roster(11, 2), true, '@user1'],
+])('preserves account focus on %s', async (_description, accounts, moveFocus, expected) => {
+  fetchReactionAccounts.mockReturnValue(async () => ({ accounts: roster(1, 10), next_max_id: '99' }));
+  let finish;
+  getPage.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  mount(null, [{ name: 'cat', count: 12 }]);
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: messages['wxw_reactions.accounts'] + ' 12' })));
+  const more = screen.getByText('+2');
+  act(() => more.focus());
+  fireEvent.click(more);
+  expect(document.activeElement).toBe(more);
+  if (moveFocus) act(() => screen.getByTitle('@user1').focus());
+  await act(async () => finish({ data: { accounts, next_max_id: null } }));
+  expect(screen.queryByText('+2')).toBeNull();
+  expect(document.activeElement).toBe(screen.getByTitle(expected));
+});
+
+it('cancels a pending page when the list closes and ignores repeat clicks while loading', async () => {
+  fetchReactionAccounts.mockReturnValue(async () => ({ accounts: roster(1, 10), next_max_id: '99' }));
+  let finish;
+  getPage.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  mount(null, [{ name: 'cat', count: 37 }]);
+  const trigger = screen.getByRole('button', { name: messages['wxw_reactions.accounts'] + ' 37' });
+  await act(async () => fireEvent.click(trigger));
+  const more = screen.getByText('+27');
+  fireEvent.click(more);
+  fireEvent.click(more);
+  expect(more.disabled).toBe(false);
+  expect(more.getAttribute('aria-disabled')).toBe('true');
+  expect(getPage).toHaveBeenCalledTimes(1);
+  const { signal } = getPage.mock.lastCall[1];
+  fireEvent.click(trigger);
+  expect(signal.aborted).toBe(true);
+  await act(async () => finish({ data: { accounts: [], next_max_id: null } }));
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('keeps the accounts preview open when repositioning moves the pointer back onto the reaction', async () => {

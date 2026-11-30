@@ -617,6 +617,27 @@ it('caches merged account pages separately and refreshes them when source member
   expect(test.get.mock.calls.map(([path]) => path.split('/').at(-1))).toEqual(['accounts?merged=true', 'accounts', 'accounts?merged=true']);
 });
 
+it('keys the merged remote roster by the active sources with the same shortcode and byte size', async () => {
+  const id = '96';
+  const rows = [
+    { name: 'cat@first.test', bytes: 21, count: 1 },
+    { name: 'cat@second.test', bytes: 21, count: 2 },
+    { name: 'cat@other.test', bytes: 32, count: 3 },
+  ];
+  let store = fromJS({ statuses: { [id]: { wxw_reactions: rows } } });
+  const load = (source = rows[0]) => fetchReactionAccounts(id, source.name, true, source.bytes)(vi.fn(), () => store);
+  test.get.mockReset().mockResolvedValue({ data: { accounts: [] } });
+  const first = load();
+  await first;
+  expect(test.get).toHaveBeenCalledWith('/api/v1/wxw/statuses/96/reactions/cat/accounts?merged=true&bytes=21', { params: { limit: 10 } });
+  expect(load(rows[1])).toBe(first);
+  store = store.setIn(['statuses', id, 'wxw_reactions', 2, 'count'], 4);
+  expect(load()).toBe(first);
+  store = store.setIn(['statuses', id, 'wxw_reactions', 1, 'name'], 'cat@third.test');
+  expect(load()).not.toBe(first);
+  expect(test.get).toHaveBeenCalledTimes(2);
+});
+
 it('reuses account pages for continuously subscribed reactions and expires them only when needed', async () => {
   vi.useFakeTimers();
   const id = '41';

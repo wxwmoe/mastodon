@@ -22,16 +22,38 @@
   }
 }
 
-.wxw-reaction-more {
+.wxw-reaction-row > .wxw-reaction-more {
   flex-basis: 100%;
+}
+
+.wxw-reaction-more {
   font-size: 13px;
   text-align: start;
 
-  a {
+  a,
+  button {
     display: inline-block;
     padding-block: 2px;
     color: var(--color-text-status-links);
     text-decoration: none;
+
+    &:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 1px;
+    }
+  }
+
+  button {
+    border: 0;
+    padding-inline: 0;
+    background: transparent;
+    font: inherit;
+    cursor: pointer;
+
+    &[aria-disabled='true'] {
+      opacity: 0.6;
+      cursor: wait;
+    }
   }
 }
 

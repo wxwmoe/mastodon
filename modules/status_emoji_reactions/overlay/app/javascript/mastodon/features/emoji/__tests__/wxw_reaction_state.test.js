@@ -65,12 +65,32 @@ describe('best effort reactions', () => {
   });
 
   it('updates match eligibility with live counts and ignores stale updates', () => {
-    const remote = { name: 'cat@peer.test', count: 2, url: '/cat.gif', match: true };
+    const remote = { name: 'cat@peer.test', count: 2, url: '/cat.gif', bytes: 98, match: true };
     const after = update(initial(), [remote], '12');
     expect(after.get('wxw_reactions').last().get('match')).toBe(true);
-    const changed = update(after, [{ name: remote.name, count: 3 }], '13');
+    expect(after.get('wxw_reactions').last().get('bytes')).toBe(98);
+    const unknown = update(after, [{ name: remote.name, count: 3, url: '/new.gif' }], '13');
+    expect(unknown.get('wxw_reactions').last().has('bytes')).toBe(false);
+    expect(unknown.get('wxw_reactions').last().get('url')).toBe('/new.gif');
+    expect(unknown.get('wxw_reactions').last().has('match')).toBe(false);
+    const changed = update(unknown, [{ name: remote.name, count: 3 }], '14');
     expect(changed.get('wxw_reactions').last().has('match')).toBe(false);
+    expect(changed.get('wxw_reactions').last().has('bytes')).toBe(false);
     expect(update(changed, [remote], '12')).toEqual(changed);
+  });
+
+  it('groups only equal positive remote sizes and shortcodes and preserves local availability priority', () => {
+    const rows = [
+      { name: 'cat@a', bytes: 40 }, { name: 'cat@b', bytes: 40 }, { name: 'fox@b', bytes: 40 },
+      { name: 'cat@c', bytes: 42 }, { name: 'cat@d', bytes: 0 }, { name: 'cat@e' },
+      { name: 'cat', bytes: 55 }, { name: 'cat@matched', bytes: 55, match: true },
+    ].map(row => ({ count: 1, ...row }));
+    const grouped = mergeReactionRows(rows);
+    expect(grouped.map(row => [row.name, row.count])).toEqual([
+      ['cat@a', 2], ['fox@b', 1], ['cat@c', 1], ['cat@d', 1], ['cat@e', 1], ['cat', 2],
+    ]);
+    expect(visibleReactionRows(grouped, [], 'available', 2, true).map(row => row.name)).toEqual(['cat', 'cat@a']);
+    expect(grouped[0].match).toBeUndefined();
   });
 
   it('orders REST and per-name updates in either direction, including removals and empty snapshots', () => {

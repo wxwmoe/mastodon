@@ -6,7 +6,7 @@
   "wxw_reactions.change": "變更回應",
   "wxw_reactions.edit": "編輯表情符號托盤",
   "wxw_reactions.accounts": "使用此回應的使用者",
-  "wxw_reactions.more": "載入更多",
+  "wxw_reactions.more_accounts": "顯示更多回應者（剩餘約 {count, number} 人）",
   "wxw_reactions.more_types": "更多！",
   "wxw_reactions.respond": "用 {emoji} 回應",
   "wxw_reactions.confirm_remove": "要取消回應嗎？",

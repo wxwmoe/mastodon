@@ -78,6 +78,7 @@ class Wxw::StatusReaction < ApplicationRecord
       if image
         row[:url] = image.fetch(:url)
         row[:static_url] = image.fetch(:static_url)
+        row[:bytes] = image[:bytes] if image.key?(:bytes)
       end
       row[:me] = true if selected
       row[:match] = true if image && image[:match]
@@ -90,7 +91,7 @@ class Wxw::StatusReaction < ApplicationRecord
     return { reactions: [], seq: flags.fetch('wxw_reaction_seq') } unless flags['wxw_counter_key']
 
     # Share counts and image lookups across recipients of the same original.
-    Rails.cache.fetch("wxw/reaction-fan-out/v4/#{id}/#{flags.fetch('wxw_counter_key')}", expires_in: 1.minute) do
+    Rails.cache.fetch("wxw/reaction-fan-out/v5/#{id}/#{flags.fetch('wxw_counter_key')}", expires_in: 1.minute) do
       snapshots([id])[id]
     end
   end
@@ -134,23 +135,44 @@ class Wxw::StatusReaction < ApplicationRecord
     local_matches(remote)[emoji_id] if remote.first && self.key(remote.first) == key
   end
 
-  def self.merged_keys(status, key)
-    return [key] unless key.match?(/\A:[\w+-]+:\z/)
+  def self.merged_keys(status, key, bytes: nil)
+    shortcode = key[/\A:([\w+-]+)(?:@[^@]+)?:\z/, 1]
+    return [key] unless shortcode
 
-    pattern = ":#{sanitize_sql_like(public_name(key))}@%:"
+    unless bytes.nil?
+      bytes = Integer(bytes, 10, exception: false)
+      raise Mastodon::ValidationError unless bytes&.positive?
+    end
+
+    pattern = ":#{sanitize_sql_like(shortcode)}@%:"
     votes = Wxw::StatusReactionCount.from('wxw_status_reaction_counts c')
                                     .joins("JOIN LATERAL (#{FIRST_VOTE}) first_vote ON TRUE")
                                     .where('c.status_id = ? AND c.name LIKE ?', status.id, pattern)
-                                    .pluck('c.name', 'first_vote.custom_emoji_id')
-    return [key] if votes.empty?
+                                    .pluck('c.name', 'first_vote.custom_emoji_id').to_h
+    return [key] if votes.empty? && !bytes
 
-    matches = local_matches(available_emojis(CustomEmoji.where(id: votes.map(&:last).uniq)))
-    [key] + votes.filter_map { |name, id| name if matches.key?(id) }
+    remote = available_emojis(CustomEmoji.where(id: votes.values.uniq)).index_by(&:id)
+    local = CustomEmoji.listed.find_by(shortcode: shortcode)
+    unless bytes
+      anchor = key.include?('@') ? remote[votes[key]] : local
+      return [key] unless anchor && self.key(anchor) == key && anchor.image_file_size.to_i.positive?
+      bytes = anchor.image_file_size
+    end
+
+    keys = votes.filter_map do |name, id|
+      emoji = remote[id]
+      name if emoji && self.key(emoji) == name && emoji.image_file_size == bytes
+    end
+    keys << ":#{shortcode}:" if local&.image_file_size == bytes
+    keys
   end
 
   def self.asset(emoji, blocked: emoji&.domain && DomainBlock.reject_media?(emoji.domain))
     return {} if emoji.nil? || emoji.disabled? || blocked
-    { url: full_asset_url(emoji.image.url), static_url: full_asset_url(emoji.image.url(:static)) }
+    image = { url: full_asset_url(emoji.image.url), static_url: full_asset_url(emoji.image.url(:static)) }
+    size = emoji.image_file_size
+    image[:bytes] = size if size&.positive?
+    image
   end
 
   attr_accessor :previous_key, :previous_emoji_id

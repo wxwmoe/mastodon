@@ -101,8 +101,9 @@ RSpec.describe Wxw::StatusReactionService do
 
     emoji = post.favourites.sole.wxw_status_reaction.custom_emoji
     expect(File.binread(emoji.image.path(:original))).to eq(gif)
+    expect(emoji.reload.image_file_size).to eq(gif.bytesize)
     row = Wxw::StatusReaction.snapshots([post.id]).dig(post.id, :reactions).sole
-    expect(row).to include(name: 'wave@peer.test', url: end_with(emoji.image.url(:original)), static_url: end_with(emoji.image.url(:static)))
+    expect(row).to include(name: 'wave@peer.test', url: end_with(emoji.image.url(:original)), static_url: end_with(emoji.image.url(:static)), bytes: gif.bytesize)
     expect(row[:url]).not_to eq(row[:static_url])
   end
 

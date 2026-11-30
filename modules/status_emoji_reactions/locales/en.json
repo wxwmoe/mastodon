@@ -6,7 +6,7 @@
   "wxw_reactions.change": "Change reaction",
   "wxw_reactions.edit": "Edit emoji palette",
   "wxw_reactions.accounts": "People who reacted",
-  "wxw_reactions.more": "Load more",
+  "wxw_reactions.more_accounts": "Show more people who reacted (about {count, number} remaining)",
   "wxw_reactions.more_types": "More!",
   "wxw_reactions.respond": "React with {emoji}",
   "wxw_reactions.confirm_remove": "Remove your reaction?",

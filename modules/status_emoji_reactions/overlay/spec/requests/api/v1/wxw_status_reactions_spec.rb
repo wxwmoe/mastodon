@@ -263,7 +263,7 @@ RSpec.describe 'Status emoji reactions' do
     expect(response).to have_http_status(:ok)
     by_actor = response.parsed_body.index_by { |n| n.dig('account', 'id') }
     art = by_actor.fetch(user.account_id.to_s).fetch('wxw_reaction')
-    expect(art).to include('name' => emoji.shortcode, 'url' => end_with(emoji.image.url(:original)), 'static_url' => end_with(emoji.image.url(:static)))
+    expect(art).to include('name' => emoji.shortcode, 'url' => end_with(emoji.image.url(:original)), 'static_url' => end_with(emoji.image.url(:static)), 'bytes' => emoji.image_file_size)
     expect(by_actor.fetch(remote.id.to_s).fetch('wxw_reaction')).to eq('name' => '🎉')
     expect(by_actor.fetch(heart_sender.id.to_s).fetch('wxw_reaction')).to eq('name' => '❤️')
     expect(by_actor.fetch(ordinary.id.to_s)).not_to have_key('wxw_reaction')
@@ -463,10 +463,10 @@ RSpec.describe 'Status emoji reactions' do
       expect(remote.image_file_size).to eq local.image_file_size
       get path, headers: headers
       row = response.parsed_body.fetch('reactions').sole
-      expect(row).to include('name' => source, 'match' => true)
-      expect(row.keys).to eq %w(name count url static_url match)
+      expect(row).to include('name' => source, 'bytes' => remote.image_file_size, 'match' => true)
+      expect(row.keys).to eq %w(name count url static_url bytes match)
       selected = Wxw::StatusReaction.snapshots([status.id], peer.id).fetch(status.id).fetch(:reactions).sole
-      expect(selected.keys).to eq %i(name count url static_url me match)
+      expect(selected.keys).to eq %i(name count url static_url bytes me match)
       post '/api/v1/wxw/statuses/reactions', params: [status.id.to_s], headers: headers, as: :json
       expect(response.parsed_body.dig(status.id.to_s, 'reactions')).to eq([row])
       get "/api/v1/statuses/#{status.id}", headers: headers
@@ -482,7 +482,7 @@ RSpec.describe 'Status emoji reactions' do
       get path, headers: headers
       rows = response.parsed_body.fetch('reactions')
       expect(rows).to contain_exactly(row, include('name' => 'cat', 'count' => 1, 'me' => true))
-      expect(rows.find { |item| item['me'] }.keys).to eq %w(name count url static_url me)
+      expect(rows.find { |item| item['me'] }.keys).to eq %w(name count url static_url bytes me)
       delete named('cat'), headers: headers
       expect(status.favourites.reload.pluck(:account_id)).to eq([peer.id])
     end
@@ -533,6 +533,79 @@ RSpec.describe 'Status emoji reactions' do
       user.account.block!(second)
       get "#{named('cat')}/accounts", params: { merged: 'true' }, headers: headers
       expect(response.parsed_body.fetch('accounts').pluck('id')).to contain_exactly(user.account_id.to_s, peer.id.to_s)
+    end
+
+    it 'paginates a remote-only size group without making it reactable' do
+      local.destroy!
+      second = Fabricate(:remote_account, domain: 'second.example')
+      different = Fabricate(:remote_account, domain: 'different.example')
+      second_name = "cat@#{second.domain}"
+      small = Fabricate(:custom_emoji, shortcode: 'cat', domain: second.domain, image: attachment_fixture('mini-static.gif'))
+      Fabricate(:custom_emoji, shortcode: 'cat', domain: different.domain)
+      react(second)
+      react(different)
+      get path, headers: headers
+      rows = response.parsed_body.fetch('reactions')
+      expect(rows.pluck('name')).to eq([source, second_name, "cat@#{different.domain}"])
+      expect(rows.first(2).pluck('bytes')).to eq([remote.image_file_size, small.image_file_size])
+      expect(rows).not_to include(have_key('match'))
+      put named(source), headers: headers
+      expect(response).to have_http_status(422)
+
+      get "#{named(source)}/accounts", params: { merged: 'true', limit: 1 }, headers: headers
+      first = response.parsed_body
+      get "#{named(source)}/accounts", params: { merged: 'true', limit: 1, max_id: first.fetch('next_max_id') }, headers: headers
+      expect((first.fetch('accounts') + response.parsed_body.fetch('accounts')).pluck('id')).to contain_exactly(peer.id.to_s, second.id.to_s)
+      expect(response.parsed_body['next_max_id']).to be_nil
+      get "#{named(source)}/accounts", headers: headers
+      expect(response.parsed_body.fetch('accounts').pluck('id')).to eq([peer.id.to_s])
+
+      [nil, 0].each do |size|
+        small.update_column(:image_file_size, size)
+        get path, headers: headers
+        row = response.parsed_body.fetch('reactions').find { |item| item['name'] == second_name }
+        expect(row).to match('name' => second_name, 'count' => 1, 'url' => be_present, 'static_url' => be_present)
+      end
+      get "#{named(source)}/accounts", params: { merged: 'true' }, headers: headers
+      expect(response.parsed_body.fetch('accounts').pluck('id')).to eq([peer.id.to_s])
+      get "#{named(second_name)}/accounts", params: { merged: 'true' }, headers: headers
+      expect(response.parsed_body.fetch('accounts').pluck('id')).to eq([second.id.to_s])
+
+      small.update_column(:image_file_size, remote.image_file_size)
+      Fabricate(:domain_block, domain: second.domain, severity: :silence, reject_media: true)
+      get "#{named(source)}/accounts", params: { merged: 'true' }, headers: headers
+      expect(response.parsed_body.fetch('accounts').pluck('id')).to eq([peer.id.to_s])
+    end
+
+    it 'reads the same size group across pages after its first source withdraws' do
+      bytes = remote.image_file_size
+      local.update_column(:image_file_size, bytes + 1)
+      put named('cat'), headers: headers
+      second = Fabricate(:remote_account, domain: 'second.example')
+      third = Fabricate(:remote_account, domain: second.domain)
+      blocked = Fabricate(:remote_account, domain: second.domain)
+      Fabricate(:custom_emoji, shortcode: 'cat', domain: second.domain, image: attachment_fixture('mini-static.gif'))
+      [second, third, blocked].each { |actor| react(actor) }
+      user.account.block!(blocked)
+      Wxw::StatusReactionService.new.undo(peer, "#{peer.uri}/likes/1", status)
+
+      accounts = "#{named('cat')}/accounts"
+      params = { merged: 'true', bytes: bytes, limit: 1 }
+      get accounts, params: params, headers: headers
+      first = response.parsed_body
+      expect(first.fetch('next_max_id')).to be_present
+      get accounts, params: params.merge(max_id: first.fetch('next_max_id')), headers: headers
+      expect((first.fetch('accounts') + response.parsed_body.fetch('accounts')).pluck('id')).to contain_exactly(second.id.to_s, third.id.to_s)
+      expect(response.parsed_body.fetch('next_max_id')).to be_nil
+
+      Fabricate(:domain_block, domain: second.domain, severity: :silence, reject_media: true)
+      get accounts, params: params, headers: headers
+      expect(response.parsed_body.fetch('accounts')).to be_empty
+      [second, third, blocked].each { |actor| Wxw::StatusReactionService.new.undo(actor, "#{actor.uri}/likes/1", status) }
+      get accounts, params: params, headers: headers
+      expect(response.parsed_body.fetch('accounts')).to be_empty
+      get accounts, params: params.merge(bytes: 'unknown'), headers: headers
+      expect(response).to have_http_status(422)
     end
   end
 
@@ -593,6 +666,12 @@ RSpec.describe 'Status emoji reactions' do
     tray.add_tray_members!([emoji.id, '🍮'])
     get palette, headers: headers.merge('If-None-Match' => etag)
     expect(response.parsed_body.pluck('name')).to eq([emoji.shortcode, '🍮'])
+    expect(response.parsed_body.first).to include('url' => be_present, 'bytes' => emoji.image_file_size)
+    etag = response.headers.fetch('ETag')
+    emoji.update_column(:image_file_size, nil)
+    get palette, headers: headers.merge('If-None-Match' => etag)
+    expect(response).to have_http_status(200)
+    expect(response.parsed_body.first).to match('name' => emoji.shortcode, 'url' => be_present, 'static_url' => be_present)
     etag = response.headers.fetch('ETag')
     tray.reorder_members!(['🍮', emoji.id.to_s])
     get palette, headers: headers.merge('If-None-Match' => etag)

@@ -6,13 +6,16 @@ import { getAccessToken } from '@/mastodon/initial_state';
 import { connectStream, getWxwUserStreamSession, sendWxwReactionFrame } from '@/mastodon/stream';
 
 import { confirmReaction, reactionRead } from './wxw_reaction_reads';
-import { deferOwnReaction, localReactionName, selectReactionRows } from './wxw_reaction_state';
+import { deferOwnReaction, localReactionName, reactionGroupKey, selectReactionRows } from './wxw_reaction_state';
 import { createReactionSubscriptions, maxReactionSubscriptions } from './wxw_reaction_subscriptions';
 
 const root = '/api/v1/wxw/statuses';
 export const reactionsPath = (id) => `${root}/${id}/reactions`;
 export const reactionPath = (id, key) => `${reactionsPath(id)}/${encodeURIComponent(key)}`;
-export const reactionAccountsPath = (id, name, merged) => reactionPath(id, name) + (merged ? '/accounts?merged=true' : '/accounts');
+export function reactionAccountsPath(id, name, merged, bytes) {
+  if (merged && bytes) return reactionPath(id, name.split('@', 1)[0]) + '/accounts?merged=true&bytes=' + bytes;
+  return reactionPath(id, name) + (merged ? '/accounts?merged=true' : '/accounts');
+}
 const watches = new Map();
 const visibleWatches = new Map();
 const postsByOwner = new Map();
@@ -44,6 +47,11 @@ function unavailable(dispatch, id) {
 function invalidateAccountPreview(id, name) {
   accountPreviews.delete(reactionAccountsPath(id, name));
   accountPreviews.delete(reactionAccountsPath(id, name.split('@', 1)[0], true));
+  if (name.includes('@') && (watches.get(id)?.hasPreviews || visibleWatches.get(id)?.hasPreviews)) {
+    for (const [path, entry] of accountPreviews) {
+      if (entry.id === id && entry.members?.has(name)) accountPreviews.delete(path);
+    }
+  }
 }
 
 function invalidateOwnPreviews(id, before, after) {
@@ -74,22 +82,22 @@ export function receiveOwnReaction(id, own, receipt) {
   };
 }
 
-export function fetchReactionAccounts(id, name, merged = false) {
+export function fetchReactionAccounts(id, name, merged = false, bytes) {
   return (dispatch, getState) => {
     const watch = watches.get(id) ?? visibleWatches.get(id);
     if (watch?.denied) return Promise.resolve(null);
     if (watch) watch.hasPreviews = true;
     const live = Boolean(watch && connected && subscriptions.hasSent(id));
     const rows = getState().getIn(['statuses', id, 'wxw_reactions']);
-    const count = merged
-      ? rows?.filter(row => row.get('name') === name || (row.get('match') && row.get('name').startsWith(name + '@')))
-        .map(row => row.get('name') + ':' + row.get('count')).join(',')
-      : rows?.find(row => row.get('name') === name)?.get('count');
-    const path = reactionAccountsPath(id, name, merged);
+    const source = rows?.find(row => row.get('name') === name);
+    const group = reactionGroupKey(name, bytes);
+    const members = merged && rows?.filter(row => reactionGroupKey(row.get('name'), row.get('bytes'), row.get('match')) === group);
+    const count = members ? members.map(row => row.get('name') + ':' + row.get('count')).join(',') : source?.get('count');
+    const path = reactionAccountsPath(id, name, merged, bytes);
     const cached = accountPreviews.get(path);
     if (cached && cached.live === live && cached.count === count && (live || cached.until > Date.now())) return cached.request;
 
-    const entry = { id, live, count, until: Infinity };
+    const entry = { id, live, count, until: Infinity, members: members && new Set(members.map(row => row.get('name'))) };
     entry.request = api().get(path, { params: { limit: 10 } })
       .then(({ data }) => {
         if (accountPreviews.get(path) === entry) {

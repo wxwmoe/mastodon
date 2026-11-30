@@ -5,7 +5,7 @@ interface Choice {
   revision: number;
   seq?: string;
   legacy_favourite?: true;
-  reactions?: { name: string; count: number; url?: string; static_url?: string; match?: true }[];
+  reactions?: { name: string; count: number; url?: string; static_url?: string; bytes?: number; match?: true }[];
 }
 
 interface Read {

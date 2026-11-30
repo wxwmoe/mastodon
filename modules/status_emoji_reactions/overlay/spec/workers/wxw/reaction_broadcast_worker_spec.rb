@@ -8,12 +8,14 @@ RSpec.describe Wxw::ReactionBroadcastWorker do
     other = Fabricate(:user).account
     post = Fabricate(:status)
     service = Wxw::StatusReactionService.new
-    Fabricate(:custom_emoji, shortcode: 'cat')
+    emoji = Fabricate(:custom_emoji, shortcode: 'cat')
     service.set(other, post, '👍')
     service.set(actor, post, ':cat:')
     receipt = ->(*names) { described_class.personal_confirmation(post.id, actor.id, names.map { |name| [name] }) }
     first = receipt.call(':cat:')
-    expect(first).to match(status_id: post.id.to_s, name: 'cat', seq: /\A\d+\z/, reactions: [{ name: 'cat', count: 1, url: be_present, static_url: be_present }])
+    expect(first).to match(status_id: post.id.to_s, name: 'cat', seq: /\A\d+\z/, reactions: [{ name: 'cat', count: 1, url: be_present, static_url: be_present, bytes: emoji.image_file_size }])
+    emoji.update_column(:image_file_size, nil)
+    expect(receipt.call(':cat:').fetch(:reactions).sole).to match(name: 'cat', count: 1, url: be_present, static_url: be_present)
     service.set(actor, post, '👍')
     # A delayed callback for cat also observes the later switch in this snapshot.
     changed = receipt.call(':cat:')
@@ -71,8 +73,8 @@ RSpec.describe Wxw::ReactionBroadcastWorker do
     order = posts.fetch(public_id.to_s).second.fetch('seq')
     expect(order).to match(/\A\d+\z/)
     expect(posts.fetch(public_id.to_s).second.fetch('reactions')).to contain_exactly(
-      { 'name' => '❤️', 'count' => 6 }, { 'name' => 'cat', 'count' => 2, 'url' => be_present, 'static_url' => be_present },
-      { 'name' => 'cat@peer.test', 'count' => 3, 'url' => be_present, 'static_url' => be_present, 'match' => true },
+      { 'name' => '❤️', 'count' => 6 }, { 'name' => 'cat', 'count' => 2, 'url' => be_present, 'static_url' => be_present, 'bytes' => emoji.image_file_size },
+      { 'name' => 'cat@peer.test', 'count' => 3, 'url' => be_present, 'static_url' => be_present, 'bytes' => remote.image_file_size, 'match' => true },
       { 'name' => '🍮', 'count' => 0 }
     )
     expect(posts.fetch(restricted_id.to_s)).to eq([restricted_id.to_s, { 'reactions' => [{ 'name' => '👍', 'count' => 3 }], 'seq' => order }, 1])
