@@ -1,0 +1,6 @@
+--- a/app/models/custom_emoji.rb
++++ b/app/models/custom_emoji.rb
+@@ -37,2 +37,3 @@
+   SHORTCODE_ONLY_RE = /\A#{SHORTCODE_RE_FRAGMENT}\z/
++  DISPLAY_NAME_RE = /:(#{SHORTCODE_RE_FRAGMENT}):/
+ 

@@ -42,7 +42,7 @@
 | 批量读取摘要 | `POST /reactions`，JSON 体为 `["123","456"]`，每批最多 100 个不同 ID，结果以可见原帖 ID 为键 |
 | 添加或改选 | `PUT /:id/reactions/:name` |
 | 撤回指定表情 | `DELETE /:id/reactions/:name` |
-| 查看回应者 | `GET /:id/reactions/:name/accounts`，可传 `limit` 和上一页返回的 `next_max_id` 作为 `max_id`。以本站短代码查询时可加 `merged=true` 合并匹配来源 |
+| 查看回应者 | `GET /:id/reactions/:name/accounts`，可传 `limit` 和上一页返回的 `next_max_id` 作为 `max_id`。以本站短代码查询时可加 `merged=true` 合并匹配来源。昵称含自定义表情时，`emojis` 提供所属实例的短代码、原图与静态图，支持连续表情 |
 
 登录网页通过现有 WebSocket 订阅已加载的原帖。单栏从 1500 条起检查回看的分组，服务端在 1536 条满额时淘汰最早的订阅。单栏和多栏都按时间线每 20 条补订，回到顶部时检查首组，翻到组首或组尾的 4 条时顺着滚动方向预订相邻组。转嘟按原帖去重，只发送缺少的订阅。切换时间线时释放该栏独占的订阅。WebSocket 不可用时，前台网页每 30 秒补取当前可见的原帖。
 

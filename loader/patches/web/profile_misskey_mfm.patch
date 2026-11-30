@@ -1,0 +1,11 @@
+--- a/app/javascript/mastodon/features/account_edit/index.tsx
++++ b/app/javascript/mastodon/features/account_edit/index.tsx
+@@ -233,3 +233,7 @@
+         >
+-          <EmojiHTML htmlString={profile.displayName} {...htmlHandlers} />
++          <EmojiHTML
++            htmlString={profile.displayName && account.display_name_html}
++            extraEmojis={account.emojis}
++            {...htmlHandlers}
++          />
+         </AccountEditSection>

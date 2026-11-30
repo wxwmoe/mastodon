@@ -1,0 +1,31 @@
+@use 'wxw_rich_text' as rich;
+
+.compose-form__dropdowns.wxw-profile-bio-format {
+  min-width: 0;
+  margin: 0;
+  margin-inline-end: auto;
+}
+
+.modal-root__modal .wxw-format-menu {
+  width: max-content;
+  max-width: calc(100vw - 16px);
+
+  .emoji-mart-scroll {
+    height: auto;
+    max-height: 50dvh;
+  }
+}
+
+.wxw-profile-bio {
+  @include rich.code-and-quotes;
+  @include rich.structured-elements;
+  @include rich.inline-elements;
+  @include rich.list-spacing;
+
+  ul, ol {
+    padding-inline-start: 1.5em;
+  }
+
+  ul { list-style: disc; }
+  ol { list-style: decimal; }
+}

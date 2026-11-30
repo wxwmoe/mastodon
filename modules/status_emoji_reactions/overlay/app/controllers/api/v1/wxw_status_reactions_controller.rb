@@ -51,7 +51,7 @@ class Api::V1::WxwStatusReactionsController < Api::V1::Statuses::BaseController
     association = Account.reflect_on_association(:wxw_account_setting) ? { account: :wxw_account_setting } : :account
     rows = scope.paginate_by_max_id(limit + 1, params[:max_id]).preload(association).to_a
     page = rows.first(limit)
-    render json: { accounts: page.map { |row| account_preview(row.account) }, next_max_id: (page.last.id.to_s if rows.size > limit) }
+    render json: { accounts: account_previews(page.map(&:account)), next_max_id: (page.last.id.to_s if rows.size > limit) }
   end
 
   private
@@ -73,11 +73,25 @@ class Api::V1::WxwStatusReactionsController < Api::V1::Statuses::BaseController
     Wxw::StatusReaction.storage_key(name)
   end
 
-  def account_preview(account)
-    profile = REST::AccountSerializer.new(account)
-    row = { id: profile.id, acct: profile.acct, display_name: account.display_name, avatar: profile.avatar, avatar_static: profile.avatar_static }
-    row[:is_cat] = true if account.respond_to?(:is_cat?) && account.is_cat?
-    row
+  def account_previews(accounts)
+    codes = accounts.to_h { |account| [account, account.display_name.scan(CustomEmoji::DISPLAY_NAME_RE).flatten.uniq] }
+    scope = codes.group_by { |account, _| account.domain }.reduce(CustomEmoji.none) do |relation, (domain, entries)|
+      names = entries.flat_map(&:last).uniq
+      names.empty? ? relation : relation.or(CustomEmoji.where(domain: domain, shortcode: names))
+    end
+    images = scope.enabled.to_h do |emoji|
+      image = REST::CustomEmojiSerializer.new(emoji)
+      [[emoji.domain, emoji.shortcode], { shortcode: emoji.shortcode, url: image.url, static_url: image.static_url }]
+    end
+
+    codes.map do |account, names|
+      profile = REST::AccountSerializer.new(account)
+      row = { id: profile.id, acct: profile.acct, display_name: account.display_name, avatar: profile.avatar, avatar_static: profile.avatar_static }
+      row[:is_cat] = true if account.respond_to?(:is_cat?) && account.is_cat?
+      emojis = names.filter_map { |name| images[[account.domain, name]] }
+      row[:emojis] = emojis if emojis.any?
+      row
+    end
   end
 
   def render_summary

@@ -1,6 +1,6 @@
 # 猫耳头像框
 
-启用 `misskey_cat_ears` 后，按项目升级流程在切换服务前执行 `bin/rails db:migrate`。这个模块可以独立启用。
+在 `build.sh` 中选择 `account_settings` 和 `misskey_cat_ears`，按项目升级流程在切换服务前执行 `bin/rails db:migrate`。已执行过账号扩展表迁移的实例可以直接使用已有设置。
 
 在「编辑个人资料」的「高级设置」中，机器人标记上方的「喵！！！！！！！！！！！！」开关默认关闭。开启后，网页版会在头像上显示猫耳。
 

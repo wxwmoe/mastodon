@@ -1,0 +1,8 @@
+--- a/app/models/account.rb
++++ b/app/models/account.rb
+@@ -118,2 +118,5 @@
+ 
++  has_one :wxw_account_setting, class_name: 'Wxw::AccountSetting', inverse_of: :account, dependent: nil
++  default_scope { preload(:wxw_account_setting) }
++
+   validates :username, presence: true

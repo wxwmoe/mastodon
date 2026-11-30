@@ -19,12 +19,15 @@ Mastodon patches used on wxw.moe.
 | [media_limits](modules/media_limits/module.conf) | 提升限制至 16 个附件、图片 99 MiB；外站接收的头像/封面 16 MiB、表情 2 MiB | — |
 | [media_cache_storage](modules/media_cache_storage/module.conf) | 联邦缓存使用独立的 S3 存储 | 数据库前置迁移；[模块说明](modules/media_cache_storage/README.md) |
 | [install_themes](modules/install_themes/module.conf) | 安装 Bird UI、Tangerine Neue 和桜主题 | [Mastodon Bird UI][4]、[Tangerine Neue][5] |
-| [misskey_cat_ears](modules/misskey_cat_ears/module.conf) | Misskey 猫耳头像框 | 数据库前置迁移 · [模块说明](modules/misskey_cat_ears/README.md) |
+| [account_settings](modules/account_settings/module.conf) | 账号扩展设置 | 数据库前置迁移 |
+| [misskey_cat_ears](modules/misskey_cat_ears/module.conf) | Misskey 猫耳头像框 | `account_settings`；[模块说明](modules/misskey_cat_ears/README.md) |
 | [custom_emoji_preview](modules/custom_emoji_preview/module.conf) | 表情焦点、触摸放大，标签选择器加大 | — |
 | [custom_emoji_packs](modules/custom_emoji_packs/module.conf) | 表情包选单、表情收藏 | 数据库前置、后置迁移；[模块说明](modules/custom_emoji_packs/README.md) |
 | [status_emoji_reactions](modules/status_emoji_reactions/module.conf) | Misskey 表情回应、专用托盘 | `custom_emoji_packs`；数据库前置、后置迁移；[模块说明](modules/status_emoji_reactions/README.md) |
 | [status_settings](modules/status_settings/module.conf) | 嘟文标记扩展，存放各类额外参数 | 数据库前置迁移 |
 | [status_highlight](modules/status_highlight/module.conf) | 富文本嘟文代码高亮 | [Shiki][7] |
+| [profile_rich_text](modules/profile_rich_text/module.conf) | 支持富文本个人简介 | `account_settings`、`status_rich_text`；数据库前置迁移；[模块说明](modules/profile_rich_text/README.md) |
+| [profile_misskey_mfm](modules/profile_misskey_mfm/module.conf) | 支持 Misskey MFM 简介 | `profile_rich_text`、`status_misskey_mfm`；[模块说明](modules/profile_rich_text/README.md#misskey-mfm) |
 | [status_misskey_mfm](modules/status_misskey_mfm/module.conf) | 支持 MFM 嘟文、动画及联邦收发 | `status_rich_text`；[模块说明](modules/status_misskey_mfm/README.md) |
 | [status_rich_text](modules/status_rich_text/module.conf) | 支持富文本嘟文的编辑和联邦互操作 | `status_settings`；[Commonmarker][8]；数据库前置迁移 |
 | [status_remote_visibility](modules/status_remote_visibility/module.conf) | 增加外站可见性和联邦互操作 | `status_settings`；数据库前置迁移 |

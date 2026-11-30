@@ -1,0 +1,55 @@
+--- a/app/models/account.rb
++++ b/app/models/account.rb
+@@ -107,2 +107,3 @@
+   include Account::StatusesSearch
++  include Wxw::MfmProfile
+   include Account::Suspensions
+@@ -572,3 +573,5 @@
+   def emojifiable_text
+-    [note, display_name, fields.map(&:name), fields.map(&:value)].join(' ')
++    name_emojis = display_name.to_s.scan(CustomEmoji::DISPLAY_NAME_RE).map { |code,| ":#{code}:" }
++    bio = wxw_bio_format == 'mfm' ? wxw_bio_formatter&.emoji_text : nil
++    [bio || note, name_emojis, fields.map(&:name), fields.map(&:value)].join(' ')
+   end
+--- a/app/serializers/activitypub/actor_serializer.rb
++++ b/app/serializers/activitypub/actor_serializer.rb
+@@ -7,2 +7,3 @@
+   context :security, :webfinger
++  context_extensions :misskey_summary
+ 
+@@ -30,2 +31,3 @@
+ 
++  attribute :wxw_misskey_summary, key: :_misskey_summary, if: -> { object.local? && !object.unavailable? && object.wxw_bio_format == 'mfm' && object.note.present? }
+   attribute :moved_to, if: :moved?
+@@ -123,3 +125,3 @@
+   def name
+-    object.unavailable? ? object.username : (object.display_name.presence || object.username)
++    object.unavailable? ? object.username : (object.wxw_federated_display_name.presence || object.username)
+   end
+@@ -136,2 +138,6 @@
+     ImageWithDescription.new(object.header, object.header_description)
++  end
++
++  def wxw_misskey_summary
++    object.note
+   end
+--- a/app/helpers/context_helper.rb
++++ b/app/helpers/context_helper.rb
+@@ -19,2 +19,3 @@
+     property_value: { 'schema' => 'http://schema.org#', 'PropertyValue' => 'schema:PropertyValue', 'value' => 'schema:value' },
++    misskey_summary: { '_misskey_summary' => 'https://misskey-hub.net/ns#_misskey_summary' },
+     atom_uri: { 'ostatus' => 'http://ostatus.org#', 'atomUri' => 'ostatus:atomUri' },
+--- a/app/helpers/accounts_helper.rb
++++ b/app/helpers/accounts_helper.rb
+@@ -7,3 +7,3 @@
+     if options[:custom_emojify]
+-      prerender_custom_emojis(h(str), account.emojis)
++      prerender_custom_emojis(h(account.wxw_federated_display_name.presence || account.username), account.emojis)
+     else
+--- a/app/services/activitypub/process_account_service.rb
++++ b/app/services/activitypub/process_account_service.rb
+@@ -250,3 +250,3 @@
+     @account.display_name            = (@json['name'] || '')[0...(Account::DISPLAY_NAME_LENGTH_HARD_LIMIT)]
+-    @account.note                    = (@json['summary'] || '')[0...(Account::NOTE_LENGTH_HARD_LIMIT)]
++    @account.wxw_import_mfm_bio(@json['summary'], @json['_misskey_summary'], only_key: @only_key)
+     @account.locked                  = @json['manuallyApprovesFollowers'] || false

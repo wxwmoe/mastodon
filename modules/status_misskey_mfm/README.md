@@ -1,6 +1,6 @@
 # MFM 嘟文
 
-在 `build.sh` 中选择 `status_settings`、`status_rich_text` 和 `status_misskey_mfm`，构建镜像。升级已有实例时先按总 README 的数据库前置迁移步骤执行 `db:migrate`，再启动 Web 和后台服务。
+在 `build.sh` 中选择 `status_settings`、`status_rich_text` 和 `status_misskey_mfm`，构建镜像。升级已有实例时先按总 README 的数据库前置迁移步骤执行 `db:migrate`，再启动 Web 和后台服务。个人资料可另外启用 [profile_misskey_mfm](../profile_rich_text/README.md#misskey-mfm)。
 
 在「偏好设置 → 发布默认值」中可以分别选择网页编辑器和客户端的发布格式。客户端默认使用纯文本。通过 API 新建嘟文时，省略 `content_type` 会采用「客户端发布格式」，编辑时省略则沿用原嘟文格式。发布或编辑 Misskey MFM 嘟文可显式传入 `content_type=text/x.misskeymarkdown`。
 

@@ -331,6 +331,29 @@ RSpec.describe 'Status emoji reactions' do
     expect(shared.fetch('reactions').sole).not_to have_key('accounts')
   end
 
+  it 'returns only the nickname emojis from each reacting account’s own server' do
+    local = Fabricate(:custom_emoji, shortcode: 'cat')
+    remote = Fabricate(:custom_emoji, shortcode: 'cat', domain: 'peer.example')
+    Fabricate(:custom_emoji, shortcode: 'other', domain: 'peer.example')
+    peer = Fabricate(:account, domain: 'peer.example', display_name: ':cat::cat:', note: ':other:')
+    user.account.update!(display_name: ':cat::cat: :missing:')
+    [user.account, peer].each do |account|
+      favourite = Fabricate(:favourite, account: account, status: status)
+      Wxw::StatusReaction.create!(account: account, favourite: favourite, name: '🎉', activity_uri: SecureRandom.uuid)
+    end
+
+    get "#{named('🎉')}/accounts", headers: headers
+    expect(response).to have_http_status(:success)
+    actors = response.parsed_body.fetch('accounts').index_by { |row| row.fetch('id') }
+    [[user.account, local], [peer, remote]].each do |account, emoji|
+      image = REST::CustomEmojiSerializer.new(emoji)
+      expect(actors.fetch(account.id.to_s)).to include(
+        'display_name' => account.display_name,
+        'emojis' => [{ 'shortcode' => 'cat', 'url' => image.url, 'static_url' => image.static_url }]
+      )
+    end
+  end
+
   it 'uses the whole federated name including periods, and paginates the matching accounts' do
     key = ':wide@emoji.peer.example:'
     people = [

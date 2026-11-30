@@ -1,0 +1,58 @@
+--- a/app/models/account.rb
++++ b/app/models/account.rb
+@@ -104,2 +104,3 @@
+   include Account::Search
++  include Wxw::RichTextProfile
+   include Account::Sensitizes
+--- a/app/helpers/formatting_helper.rb
++++ b/app/helpers/formatting_helper.rb
+@@ -42,4 +42,8 @@
+ 
+-  def account_bio_format(account)
+-    html_aware_format(account.note, account.local?)
++  def account_bio_format(account, federation: false)
++    formatter = account.wxw_bio_formatter(federation: federation)
++    return html_aware_format(account.note, account.local?) unless formatter
++
++    html = formatter.to_s
++    federation ? Wxw::FederationHtml.format(html) : html
+   end
+--- a/app/serializers/activitypub/actor_serializer.rb
++++ b/app/serializers/activitypub/actor_serializer.rb
+@@ -127,3 +127,3 @@
+   def summary
+-    object.unavailable? ? '' : account_bio_format(object)
++    object.unavailable? ? '' : account_bio_format(object, federation: true)
+   end
+--- a/app/controllers/api/v1/profiles_controller.rb
++++ b/app/controllers/api/v1/profiles_controller.rb
+@@ -26,2 +26,3 @@
+       :note,
++      :wxw_bio_format,
+       :avatar,
+--- a/app/controllers/api/v1/accounts/credentials_controller.rb
++++ b/app/controllers/api/v1/accounts/credentials_controller.rb
+@@ -28,2 +28,3 @@
+       :note,
++      :wxw_bio_format,
+       :avatar,
+--- a/app/serializers/rest/profile_serializer.rb
++++ b/app/serializers/rest/profile_serializer.rb
+@@ -14,2 +14,4 @@
+              :attribution_domains
++
++  attributes :wxw_bio_format, :wxw_bio_formats
+ 
+--- a/app/serializers/rest/credential_account_serializer.rb
++++ b/app/serializers/rest/credential_account_serializer.rb
+@@ -15,2 +15,3 @@
+       note: object.note,
++      wxw_bio_format: object.wxw_bio_format,
+       fields: object.fields.map(&:to_h),
+--- a/spec/requests/api/v1/profiles_spec.rb
++++ b/spec/requests/api/v1/profiles_spec.rb
+@@ -49,2 +49,4 @@
+           'note' => account.note,
++          'wxw_bio_format' => 'plain',
++          'wxw_bio_formats' => account.wxw_bio_formats,
+           'formatted_note' => account.note,

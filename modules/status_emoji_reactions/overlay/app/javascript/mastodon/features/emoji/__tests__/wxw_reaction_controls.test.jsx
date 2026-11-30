@@ -61,6 +61,7 @@ function mount(own, names = ['cat', 'fox'], onFavourite, detailed = false) {
   const record = fromJS({ statuses: { '1': { wxw_own_reaction: own, wxw_reactions: rows } } });
   const initial = {
     statuses: record.get('statuses'),
+    meta: fromJS({ locale: 'en', emoji_style: 'twemoji' }),
     emojis: { custom: {} },
     modal: null,
     getIn([field, ...path]) { return this[field]?.getIn(path); },
@@ -135,6 +136,23 @@ it('keeps the accounts preview open when repositioning moves the pointer back on
   fireEvent.mouseOut(trigger, { relatedTarget: document.body });
   await act(() => vi.advanceTimersByTimeAsync(250));
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('renders adjacent nickname emojis from the responder and leaves the rest of the name as text', async () => {
+  const account = {
+    id: '2', acct: 'alice@peer.test', display_name: '<b>Alice</b>:cat::cat:',
+    avatar: '/avatar.png', avatar_static: '/avatar.png',
+    emojis: [{ shortcode: 'cat', url: '/peer.gif', static_url: '/peer.png' }],
+  };
+  fetchReactionAccounts.mockReturnValue(async () => ({ accounts: [account] }));
+  mount(null, ['cat']);
+  fireEvent.click(screen.getByRole('button', { name: messages['wxw_reactions.accounts'] + ' 1' }));
+  const images = await screen.findAllByAltText(':cat:');
+  expect(images.map(img => img.getAttribute('src'))).toEqual(['/peer.png', '/peer.png']);
+  const label = screen.getByText('<b>Alice</b>');
+  expect(label.querySelector('b')).toBeNull();
+  fireEvent.mouseEnter(label);
+  expect(images.map(img => img.getAttribute('src'))).toEqual(['/peer.gif', '/peer.gif']);
 });
 
 it('passes both avatar variants from the accounts list to the Mastodon avatar', async () => {

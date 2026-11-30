@@ -4,9 +4,6 @@ module Wxw::AccountCatEars
   extend ActiveSupport::Concern
 
   included do
-    has_one :wxw_account_setting, class_name: 'Wxw::AccountSetting', inverse_of: :account, dependent: nil
-    default_scope { preload(:wxw_account_setting) }
-
     attribute :is_cat, :boolean
     validates :is_cat, inclusion: { in: [true, false] }, if: -> { attribute_came_from_user?('is_cat') }
     after_save :persist_wxw_cat_ears, if: :saved_change_to_is_cat?

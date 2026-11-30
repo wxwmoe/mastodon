@@ -12,6 +12,8 @@ import { changeSetting } from '@/mastodon/actions/settings';
 import api from '@/mastodon/api';
 import { AnimatedNumber } from '@/mastodon/components/animated_number';
 import { Avatar } from '@/mastodon/components/avatar';
+import { textToEmojis } from '@/mastodon/components/emoji';
+import { AnimateEmojiProvider, CustomEmojiProvider } from '@/mastodon/components/emoji/context';
 import { Icon } from '@/mastodon/components/icon';
 import { Popover } from '@/mastodon/components/popover';
 import { initialState, me, reactionBarVisibility } from '@/mastodon/initial_state';
@@ -375,7 +377,11 @@ function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
                 {page?.accounts.map((a) => (
                   <a key={a.id} href={'/@' + a.acct} title={'@' + a.acct}>
                     <Avatar account={a} size={20} />
-                    <span>{a.display_name || a.acct.split('@')[0]}</span>
+                    <CustomEmojiProvider emojis={a.emojis ?? []}>
+                      <AnimateEmojiProvider as='span'>
+                        {textToEmojis(a.display_name || a.acct.split('@')[0])}
+                      </AnimateEmojiProvider>
+                    </CustomEmojiProvider>
                   </a>
                 ))}
                 {open === 'list' && page?.next_max_id && (

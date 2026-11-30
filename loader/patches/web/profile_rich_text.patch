@@ -1,0 +1,90 @@
+--- a/app/javascript/mastodon/api_types/profile.ts
++++ b/app/javascript/mastodon/api_types/profile.ts
+@@ -7,2 +7,4 @@
+   note: string;
++  wxw_bio_format?: string;
++  wxw_bio_formats?: string[];
+   fields: ApiAccountFieldJSON[];
+@@ -31,2 +33,3 @@
+     | 'header_description'
++    | 'wxw_bio_format'
+     | 'display_name'
+--- a/app/javascript/mastodon/reducers/slices/profile_edit.ts
++++ b/app/javascript/mastodon/reducers/slices/profile_edit.ts
+@@ -163,2 +163,4 @@
+   bio: result.note,
++  wxwBioFormat: result.wxw_bio_format,
++  wxwBioFormats: result.wxw_bio_formats,
+   fields: hashObjectArray(result.fields),
+--- a/app/javascript/mastodon/features/account_edit/modals/bio_modal.tsx
++++ b/app/javascript/mastodon/features/account_edit/modals/bio_modal.tsx
+@@ -7,2 +7,4 @@
+ import type { TextAreaProps } from '@/mastodon/components/form_fields/text_area_field';
++import { FormatSelect } from '@/mastodon/features/compose/components/wxw_format_select';
++import { formatOptions } from '@/mastodon/features/compose/util/wxw_format';
+ import type { BaseConfirmationModalProps } from '@/mastodon/features/ui/components/confirmation_modals';
+@@ -23,2 +25,3 @@
+   },
++  format: { id: 'wxw_profile_rich_text.format', defaultMessage: 'Bio format' },
+   save: {
+@@ -33,3 +36,3 @@
+ 
+-  const { profile: { bio } = {}, isPending } = useAppSelector(
++  const { profile: { bio, wxwBioFormat, wxwBioFormats } = {}, isPending } = useAppSelector(
+     (state) => state.profileEdit,
+@@ -37,2 +40,9 @@
+   const [newBio, setNewBio] = useState(bio ?? '');
++  const initialFormat = useAppSelector((state) =>
++    bio ? wxwBioFormat : state.compose.get('default_format'),
++  );
++  const options = formatOptions(intl, wxwBioFormats ?? ['plain']);
++  const [format, setFormat] = useState(
++    () => options.find((option) => option.value === initialFormat)?.value ?? 'plain',
++  );
+   const maxLength = useAppSelector(
+@@ -44,5 +54,7 @@
+     if (!isPending) {
+-      void dispatch(patchProfile({ note: newBio })).then(onClose);
++      void dispatch(patchProfile({ note: newBio, wxw_bio_format: format })).then((action) => {
++        if (patchProfile.fulfilled.match(action)) onClose();
++      });
+     }
+-  }, [dispatch, isPending, newBio, onClose]);
++  }, [dispatch, format, isPending, newBio, onClose]);
+ 
+@@ -63,2 +75,14 @@
+       disabled={!!maxLength && newBio.length > maxLength}
++      leadingAction={
++        <div className='compose-form__dropdowns wxw-profile-bio-format'>
++          <FormatSelect
++            label={intl.formatMessage(messages.format)}
++            items={options}
++            value={format}
++            onChange={setFormat}
++            disabled={isPending}
++          />
++        </div>
++      }
++      noCloseOnConfirm
+       noFocusButton
+--- a/app/javascript/mastodon/features/ui/components/confirmation_modals/confirmation_modal.tsx
++++ b/app/javascript/mastodon/features/ui/components/confirmation_modals/confirmation_modal.tsx
+@@ -22,2 +22,3 @@
+   cancel?: React.ReactNode;
++  leadingAction?: React.ReactNode;
+   secondary?: React.ReactNode;
+@@ -42,2 +43,3 @@
+   cancel,
++  leadingAction,
+   onClose,
+@@ -88,2 +90,3 @@
+       <ModalShellActions>
++        {leadingAction}
+         <button onClick={onClose} className='link-button' type='button'>
+--- a/app/javascript/mastodon/components/account_bio/index.tsx
++++ b/app/javascript/mastodon/components/account_bio/index.tsx
+@@ -43,3 +43,3 @@
+       extraEmojis={extraEmojis}
+-      className={classNames(className, 'translate')}
++      className={classNames(className, 'translate', 'wxw-profile-bio')}
+       {...htmlHandlers}

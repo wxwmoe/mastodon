@@ -12,51 +12,71 @@ import { Icon } from 'mastodon/components/icon';
 import { Popover } from 'mastodon/components/popover';
 import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
-import { postFormats } from '../util/wxw_format';
+import { formatOptions } from '../util/wxw_format';
 
 const messages = defineMessages({
   label: { id: 'compose.format', defaultMessage: 'Post format' },
-  plain: { id: 'compose.format.plain', defaultMessage: 'Plain text' },
-  markdown: { id: 'compose.format.markdown', defaultMessage: 'Markdown' },
-  html: { id: 'compose.format.html', defaultMessage: 'HTML' },
 });
+
+const formatIcons: Record<string, typeof DescriptionIcon> = {
+  markdown: MarkdownIcon, mfm: MarkdownIcon, html: CodeIcon,
+};
 
 export const WxwFormatSelect: React.FC = () => {
   const intl = useIntl();
   const dispatch = useAppDispatch();
-  const [open, setOpen] = useState(false);
-  const [target, setTarget] = useState<HTMLButtonElement | null>(null);
-  const listRef = useRef<HTMLDivElement>(null);
-  const menuId = useId();
   const value = useAppSelector(
     (state) => state.compose.get('format') as string,
   );
   const disabled = useAppSelector(
     (state) => state.compose.get('is_submitting') as boolean,
   );
+  return (
+    <FormatSelect
+      label={intl.formatMessage(messages.label)}
+      items={formatOptions(intl)}
+      value={value}
+      disabled={disabled}
+      onChange={(format) => dispatch(changeComposeFormat(format))}
+    />
+  );
+};
+
+interface FormatSelectProps {
+  label: string;
+  items: ReturnType<typeof formatOptions>;
+  value: string;
+  disabled?: boolean;
+  onChange: (format: string) => void;
+}
+
+export const FormatSelect: React.FC<FormatSelectProps> = ({
+  label, items, value, disabled, onChange,
+}) => {
+  const [open, setOpen] = useState(false);
+  const [target, setTarget] = useState<HTMLButtonElement | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+  const modal = target?.closest<HTMLElement>('.modal-root__modal');
   if (disabled && open) setOpen(false);
 
-  const items = [
-    { value: 'plain', text: intl.formatMessage(messages.plain), icon: DescriptionIcon },
-    { value: 'mfm', text: 'Misskey MFM', shortText: 'MFM', icon: MarkdownIcon },
-    { value: 'markdown', text: intl.formatMessage(messages.markdown), shortText: 'MD', icon: MarkdownIcon },
-    { value: 'html', text: intl.formatMessage(messages.html), icon: CodeIcon },
-  ].filter(({ value }) => postFormats[value]);
   const selectedItem = items.find((item) => item.value === value);
-  const handleClose = useCallback(() => {
+  const handleClose = useCallback((event?: Event) => {
+    // Escape dismisses the menu before the surrounding modal.
+    if (modal && event?.type === 'keyup') event.stopPropagation();
     setOpen(false);
     target?.focus({ preventScroll: true });
-  }, [target]);
+  }, [modal, target]);
   const handleToggle = useCallback(() => {
     setOpen((previous) => !previous);
   }, []);
   const handleChange = useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
       const format = event.currentTarget.getAttribute('data-value');
-      if (format) dispatch(changeComposeFormat(format));
+      if (format) onChange(format);
       handleClose();
     },
-    [dispatch, handleClose],
+    [onChange, handleClose],
   );
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -85,6 +105,7 @@ export const WxwFormatSelect: React.FC = () => {
           event.currentTarget.click();
           return;
         case 'Tab':
+          if (modal) event.stopPropagation();
           handleClose();
           return;
       }
@@ -94,7 +115,7 @@ export const WxwFormatSelect: React.FC = () => {
         next.focus();
       }
     },
-    [handleClose],
+    [handleClose, modal],
   );
 
   useEffect(() => {
@@ -110,7 +131,7 @@ export const WxwFormatSelect: React.FC = () => {
       <button
         type='button'
         ref={setTarget}
-        title={intl.formatMessage(messages.label)}
+        title={label}
         aria-haspopup='listbox'
         aria-expanded={open}
         aria-controls={menuId}
@@ -118,7 +139,7 @@ export const WxwFormatSelect: React.FC = () => {
         className={classNames('dropdown-button', { active: open })}
         onClick={handleToggle}
       >
-        <Icon id={value} icon={selectedItem?.icon ?? DescriptionIcon} />
+        <Icon id={value} icon={formatIcons[value] ?? DescriptionIcon} />
         <span className='dropdown-button__label'>
           {selectedItem?.shortText ?? selectedItem?.text}
         </span>
@@ -127,19 +148,21 @@ export const WxwFormatSelect: React.FC = () => {
       <Popover
         isOpen={open}
         onClose={handleClose}
+        container={modal ?? undefined}
+        placement={modal ? 'top-start' : undefined}
         offset={5}
         reference={target}
       >
         {({ props, placement }) => (
           <div {...props}>
             <div
-              className={`dropdown-animation language-dropdown__dropdown ${placement}`}
+              className={`dropdown-animation language-dropdown__dropdown wxw-format-menu ${placement}`}
             >
               <div
                 id={menuId}
                 ref={listRef}
                 role='listbox'
-                aria-label={intl.formatMessage(messages.label)}
+                aria-label={label}
                 className='language-dropdown__dropdown__results emoji-mart-scroll'
                 style={{ paddingTop: 10 }}
               >
