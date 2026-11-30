@@ -449,6 +449,19 @@
          case 'announcement.delete':
            dispatch(deleteAnnouncement(data.payload));
            break;
+--- a/app/javascript/mastodon/actions/importer/index.js
++++ b/app/javascript/mastodon/actions/importer/index.js
+@@ -1 +1,2 @@
++import { applyDeferredOwnReactions } from 'mastodon/features/emoji/wxw_reaction_state';
+ import { createPollFromServerJSON } from 'mastodon/models/poll';
+@@ -101,6 +102,7 @@
+     dispatch(importPolls({ polls }));
+     dispatch(importFetchedAccounts(accounts));
+     dispatch(importStatuses(normalStatuses));
++    applyDeferredOwnReactions(normalStatuses, dispatch);
+     dispatch(importFilters(filters));
+     fetchAccountsForCollectionPreview(collections, dispatch);
+   };
 --- a/app/javascript/mastodon/reducers/statuses.js
 +++ b/app/javascript/mastodon/reducers/statuses.js
 @@ -31,7 +31,15 @@

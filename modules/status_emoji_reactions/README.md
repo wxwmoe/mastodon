@@ -30,6 +30,8 @@
 
 原帖的 REST Status 在顶层返回回应数组 `wxw_reactions` 和读取序号 `wxw_reaction_seq`。单条及批量回应摘要在每条原帖下返回 `reactions` 和 `seq`。序号是十进制字符串。原版旧喜欢在 Status 中另带 `wxw_legacy_favourite: true`，在回应摘要中为 `legacy_favourite: true`。每项包含表情名 `name` 和人数 `count`。有图片时依次附带 `url`、`static_url`，查看者选中的一项随后带 `me: true`。匹配本站可用表情的外站项在末尾带 `match: true`，推送也沿用此格式。各来源独立计数。嘟文的喜欢总数取自原版 Status 的 `favourites_count`。
 
+时间线的 `update` 和 `status.update` 在 `payload` 的原帖对象里携带同样的摘要。网页直接使用其中的计数，包括空数组。公共流和话题流共用摘要，个人选中状态由带账号的 Status 或个人流 `wxw.reactions` 提供。
+
 以下路径使用 `/api/v1/wxw/statuses` 前缀。表情名使用摘要中的 `name`，作为一个 URL 路径段编码。
 
 | 操作 | 请求 |

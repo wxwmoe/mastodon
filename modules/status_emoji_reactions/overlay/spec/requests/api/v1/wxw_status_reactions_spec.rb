@@ -41,6 +41,29 @@ RSpec.describe 'Status emoji reactions' do
     end
   end
 
+  it 'includes the reaction snapshot in public and hashtag status events and scopes the selection to the personal feed' do
+    status.tags << Fabricate(:tag, name: 'streamtest')
+    allow(redis).to receive(:publish)
+    FanOutOnWriteService.new.call(status)
+
+    %w(timeline:public timeline:hashtag:streamtest).each do |channel|
+      expect(redis).to have_received(:publish).with(channel, match_json_values(
+        event: 'update', payload: include(id: status.id.to_s, wxw_reactions: [], wxw_reaction_seq: /\A\d+\z/)
+      ))
+    end
+
+    Wxw::StatusReactionService.new.set(user.account, status, '🎉')
+    FanOutOnWriteService.new.call(status.reload, update: true)
+    PushUpdateWorker.new.perform(user.account_id, status.id)
+    row = { name: '🎉', count: 1 }
+    expect(redis).to have_received(:publish).with('timeline:public', match_json_values(
+      event: 'status.update', payload: include(wxw_reactions: [row], wxw_reaction_seq: /\A\d+\z/)
+    ))
+    expect(redis).to have_received(:publish).with("timeline:#{user.account_id}", match_json_values(
+      event: 'update', payload: include(favourited: true, wxw_reactions: [row.merge(me: true)])
+    ))
+  end
+
   it 'records a restricted original from the personalized live timeline, including a cached summary' do
     owner = Fabricate(:user).account
     post = Fabricate(:status, account: owner, visibility: :private)

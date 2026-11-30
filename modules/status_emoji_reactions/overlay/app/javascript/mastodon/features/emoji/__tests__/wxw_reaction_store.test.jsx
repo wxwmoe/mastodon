@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { connectStream } from '@/mastodon/stream';
 
-import { reduceReactionStatus, selectReactionRows } from '../wxw_reaction_state';
+import { importReactionStatus, reduceReactionStatus, selectReactionRows } from '../wxw_reaction_state';
 import { fetchReactionAccounts, receiveOwnReaction, releaseReactionTimeline, updateReaction, useStatusReactions } from '../wxw_reaction_store';
 import { receiveTimelineStatuses } from '../wxw_reaction_subscriptions';
 import { ReactionStatusList, ReactionTimeline } from '../wxw_reaction_timeline';
@@ -264,6 +264,41 @@ it('batches visible posts across columns for 100ms and drops posts that leave be
     await tick(1);
     expect(test.post).toHaveBeenCalledTimes(1);
     expect(test.get).not.toHaveBeenCalled();
+  } finally { await col.close(); }
+});
+
+it('uses empty and populated public stream snapshots without requesting the signed-in viewer’s selection', async () => {
+  const ids = ['1', '2'];
+  const col = await openColumns('single-column', [['public', ids, ids]]);
+  try {
+    const row = { name: 'cat@peer.example', count: 4, url: '/cat.gif', static_url: '/cat.png', match: true };
+    for (const [id, reactions] of [['1', []], ['2', [row]]]) {
+      const payload = fromJS({ id, wxw_reactions: reactions, wxw_reaction_seq: '20' });
+      state = state.setIn(['statuses', id], importReactionStatus(undefined, payload));
+    }
+    col.see(ids);
+    act(() => window.dispatchEvent(new Event('focus')));
+    await tick(30100);
+    expect(selectReactionRows(state, '2')).toEqual([{ ...row, me: false }]);
+    expect(col.frames()).toContainEqual({ type: 'subscribe', stream: 'wxw:reactions', statuses: ids });
+    expect(test.get).not.toHaveBeenCalled();
+    expect(test.post).not.toHaveBeenCalled();
+  } finally { await col.close(); }
+});
+
+it('drops pending REST reads when timeline payloads supply the snapshots before the batch is sent', async () => {
+  const ids = ['1', '2', '3'];
+  const col = await openColumns('single-column', [['home', ids, ids]], { missing: ids });
+  try {
+    col.see(ids);
+    await tick(50);
+    for (const [id, reactions] of [['1', []], ['2', [{ name: '🎉', count: 2, me: true }]]]) {
+      const payload = fromJS({ id, favourited: reactions.length > 0, wxw_reactions: reactions, wxw_reaction_seq: '20' });
+      state = state.setIn(['statuses', id], importReactionStatus(undefined, payload));
+    }
+    await tick(50);
+    expect(test.get).toHaveBeenCalledExactlyOnceWith('/api/v1/wxw/statuses/3/reactions');
+    expect(test.post).not.toHaveBeenCalled();
   } finally { await col.close(); }
 });
 

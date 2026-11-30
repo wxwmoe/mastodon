@@ -1,6 +1,25 @@
 import { createSelector } from '@reduxjs/toolkit';
 import { fromJS, List, Map as ImmutableMap } from 'immutable';
 
+import { maxReactionSubscriptions } from './wxw_reaction_subscriptions';
+
+// The user stream may deliver a choice before the timeline imports its post.
+let deferredOwn = [];
+
+export function deferOwnReaction(action) {
+  if (deferredOwn.length === maxReactionSubscriptions) deferredOwn.shift();
+  deferredOwn.push(action);
+}
+
+export function applyDeferredOwnReactions(statuses, dispatch) {
+  if (!deferredOwn.length) return;
+  const ids = new Set(statuses.map(status => status.id));
+  const ready = deferredOwn.filter(action => ids.has(action.id));
+  if (!ready.length) return;
+  deferredOwn = deferredOwn.filter(action => !ids.has(action.id));
+  ready.forEach(action => dispatch(action));
+}
+
 function displayedCount(base, change, projected) {
   if (projected === undefined) return base + change;
   return change > 0 ? Math.max(base, projected) : Math.min(base, projected);

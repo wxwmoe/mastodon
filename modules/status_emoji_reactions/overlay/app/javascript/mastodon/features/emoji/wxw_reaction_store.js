@@ -6,7 +6,7 @@ import { getAccessToken } from '@/mastodon/initial_state';
 import { connectStream, getWxwUserStreamSession, sendWxwReactionFrame } from '@/mastodon/stream';
 
 import { confirmReaction, reactionRead } from './wxw_reaction_reads';
-import { localReactionName, selectReactionRows } from './wxw_reaction_state';
+import { deferOwnReaction, localReactionName, selectReactionRows } from './wxw_reaction_state';
 import { createReactionSubscriptions, maxReactionSubscriptions } from './wxw_reaction_subscriptions';
 
 const root = '/api/v1/wxw/statuses';
@@ -21,7 +21,7 @@ const singleColumnRecoveryThreshold = 1500;
 export const ReactionTimelineContext = createContext(null);
 const subscriptions = createReactionSubscriptions(sendWxwReactionFrame, forget, () => visibleWatches.keys());
 const accountPreviews = new Map();
-const queued = new Set();
+const queued = new Map();
 const writing = new Set();
 let timer;
 let polling;
@@ -62,13 +62,15 @@ function applyOwn(dispatch, id, before, own, image, receipt) {
 export function receiveOwnReaction(id, own, receipt) {
   return (dispatch, getState) => {
     const state = getState();
-    const last = state.getIn(['statuses', id, 'wxw_own_seq']);
+    const status = state.getIn(['statuses', id]);
+    const last = status?.get('wxw_own_seq');
     if (last && receipt?.seq && BigInt(receipt.seq) < BigInt(last)) {
       dispatch({ type: 'WXW_REACTION_UPDATE', id, ...receipt });
       return;
     }
     const emoji = own && state.emojis?.custom?.[own];
-    applyOwn(dispatch, id, state.getIn(['statuses', id, 'wxw_own_reaction']), own, emoji && { url: emoji.url, static_url: emoji.static_url }, receipt);
+    const image = emoji && { url: emoji.url, static_url: emoji.static_url };
+    applyOwn(status ? dispatch : deferOwnReaction, id, status?.get('wxw_own_reaction'), own, image, receipt);
   };
 }
 
@@ -109,22 +111,24 @@ function applySnapshot(dispatch, id, snapshot, personal) {
   dispatch({ type: 'WXW_REACTION_SNAPSHOT', id, snapshot, personal, read: reactionRead(snapshot.reactions, id) });
 }
 
-function schedule(id) {
+function schedule(id, refresh = false) {
   const watch = visibleWatches.get(id);
   if (!watch || watch.denied || watch.fetching || document.hidden) return;
-  queued.add(id);
-  timer ??= setTimeout(flush, 100);
+  queued.set(id, refresh || queued.get(id) === true);
+  timer ??= setTimeout(() => watch.dispatch(flush), 100);
 }
 
-async function flush() {
+async function flush(dispatch, getState) {
   timer = undefined;
   if (document.hidden) {
     queued.clear();
     return;
   }
-  const ids = Array.from(queued).slice(0, 100);
-  ids.forEach(id => queued.delete(id));
-  if (queued.size) timer = setTimeout(flush, 0);
+  const pending = new Map(Array.from(queued).slice(0, 100));
+  for (const id of pending.keys()) queued.delete(id);
+  if (queued.size) timer = setTimeout(() => dispatch(flush), 0);
+  const state = getState();
+  const ids = Array.from(pending.keys()).filter(id => (!connected && pending.get(id)) || missingSnapshot(state, id));
   if (!ids.length) return;
   const batch = ids.map(id => visibleWatches.get(id));
   for (const watch of batch) if (watch) watch.fetching = true;
@@ -148,7 +152,7 @@ async function flush() {
       ids.forEach((id, i) => {
         const watch = batch[i];
         if (!watch || visibleWatches.get(id) !== watch || watch.retry) return;
-        watch.retry = setTimeout(() => { watch.retry = undefined; schedule(id); }, watch.retryDelay);
+        watch.retry = setTimeout(() => { watch.retry = undefined; schedule(id, pending.get(id)); }, watch.retryDelay);
         watch.retryDelay = Math.min(watch.retryDelay * 2, 30000);
       });
     }
@@ -158,12 +162,12 @@ async function flush() {
 }
 
 function refreshDisconnected() {
-  if (!connected) visibleWatches.forEach((_, id) => schedule(id));
+  if (!connected) visibleWatches.forEach((_, id) => schedule(id, true));
 }
 
 function missingSnapshot(state, id) {
-  const record = state.getIn(['statuses', id]);
-  return !record?.has('wxw_reactions') || (getAccessToken() && !record.has('wxw_own_reaction'));
+  // A shared timeline carries complete counts without the viewer's selection.
+  return !state.hasIn(['statuses', id, 'wxw_reactions']);
 }
 
 function stopIfIdle() {
@@ -217,7 +221,7 @@ function startStream(dispatch, getState) {
       for (const view of watch.views) {
         if (view.restoreOnForeground) restoreVisiblePosts(id, watch, view, state);
       }
-      if (!connected || missingSnapshot(state, id)) schedule(id);
+      if (!connected || missingSnapshot(state, id)) schedule(id, !connected);
     }
   };
   window.addEventListener('focus', onForeground);

@@ -1,16 +1,48 @@
 import { fromJS } from 'immutable';
 import { describe, expect, it } from 'vitest';
 
+import { importFetchedStatuses } from '@/mastodon/actions/importer';
 import api from '@/mastodon/api';
+import statusesReducer from '@/mastodon/reducers/statuses';
 
 import { confirmReaction, reactionRead } from '../wxw_reaction_reads';
 import { hasReactionRow, importReactionStatus, mergeReactionRows, reduceReactionStatus, selectReactionRows, visibleReactionRows } from '../wxw_reaction_state';
+import { receiveOwnReaction } from '../wxw_reaction_store';
 
 const snapshot = (count, mine = false) => ({
   reactions: count ? [{ name: '❤️', count, ...(mine && { me: true }) }] : [],
 });
 const initial = () => importReactionStatus(undefined, fromJS({ id: '1', favourites_count: 20, favourited: true, wxw_reactions: snapshot(2, true).reactions }));
 const update = (state, reactions, seq) => reduceReactionStatus(state, { type: 'WXW_REACTION_UPDATE', reactions, seq });
+
+it('replays user events on the imported original and lets newer public counts and personal snapshots win independently', () => {
+  const id = '12345';
+  let state = fromJS({ statuses: {} });
+  const dispatch = action => {
+    if (typeof action === 'function') return action(dispatch, () => state);
+    state = state.update('statuses', records => statusesReducer(records, action));
+  };
+  const post = { id, account: { id: '9', acct: 'author@peer', username: 'author' }, content: 'post', media_attachments: [], tagged_collections: [] };
+  const receipt = (own, seq, count) => dispatch(receiveOwnReaction(id, own, { seq, reactions: [{ name: '🎉', count }] }));
+  receipt('🎉', '25', 2);
+  receipt(null, '22', 0);
+  expect(state.hasIn(['statuses', id])).toBe(false);
+  dispatch(importFetchedStatuses([{ ...post, id: '67890', reblog: { ...post, wxw_reactions: [{ name: '🎉', count: 4 }], wxw_reaction_seq: '30' } }]));
+  expect(selectReactionRows(state, id)).toEqual([{ name: '🎉', count: 4, me: true }]);
+  expect(state.getIn(['statuses', id, 'favourited'])).toBe(true);
+  expect(state.hasIn(['statuses', '67890', 'wxw_own_reaction'])).toBe(false);
+
+  receipt(null, '35', 3);
+  dispatch(importFetchedStatuses([{ ...post, wxw_reactions: [{ name: '🎉', count: 4 }], wxw_reaction_seq: '30' }]));
+  expect(selectReactionRows(state, id)).toEqual([{ name: '🎉', count: 3, me: false }]);
+  expect(state.getIn(['statuses', id, 'favourited'])).toBe(false);
+
+  const otherId = '67891';
+  dispatch(receiveOwnReaction(otherId, '🎉', { seq: '25', reactions: [{ name: '🎉', count: 1 }] }));
+  dispatch(importFetchedStatuses([{ ...post, id: otherId, favourited: false, wxw_reactions: [], wxw_reaction_seq: '40' }]));
+  expect(selectReactionRows(state, otherId)).toEqual([]);
+  expect(state.getIn(['statuses', otherId, 'favourited'])).toBe(false);
+});
 
 describe('best effort reactions', () => {
   it('groups matching origins before ranking or filling the 16 timeline slots', () => {
