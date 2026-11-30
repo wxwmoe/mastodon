@@ -333,7 +333,7 @@ function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
           toggle(row);
         }}
       >
-        <ReactionImage row={row} />
+        <ReactionImage row={row} decorative />
       </button>
       <button
         type='button'
@@ -367,7 +367,7 @@ function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
               onClick={(e) => e.stopPropagation()}
             >
               <div className='wxw-reaction-users__emoji'>
-                <ReactionImage row={row} />
+                <ReactionImage row={row} decorative />
                 <small>{isCustomReaction(row.name) ? ':' + row.name + ':' : nativeName}</small>
               </div>
               <div className='wxw-reaction-users__accounts'>

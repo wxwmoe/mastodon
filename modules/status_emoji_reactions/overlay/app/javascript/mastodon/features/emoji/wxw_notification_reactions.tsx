@@ -3,7 +3,6 @@ import { defineMessage, FormattedMessage } from 'react-intl';
 import { Link } from 'react-router-dom';
 
 import type { WxwReactionEmoji } from '@/mastodon/api_types/wxw_reaction';
-import { useAppSelector } from '@/mastodon/store';
 import { ReactionImage } from './wxw_reaction_image';
 
 export const singleReactionMessage = defineMessage({
@@ -29,16 +28,4 @@ export function ReactionGroupLabel({ name, total, href, mixed, direct }: {
       a: chunks => href ? <Link to={href}>{chunks}</Link> : chunks,
     }}
   />;
-}
-
-export function ReactionActors({ ids, reactions }: { ids: string[]; reactions: Record<string, WxwReactionEmoji> }) {
-  const accounts = useAppSelector(state => state.accounts);
-  return <span className='wxw-notification-reactions'>{ids.map(id => {
-    const account = accounts.get(id);
-    const reaction = reactions[id];
-    if (!account || !reaction) return null;
-    return <Link key={id} to={'/@' + account.acct} title={'@' + account.acct}>
-      {account.display_name || account.acct} <ReactionImage row={reaction} />
-    </Link>;
-  })}</span>;
 }

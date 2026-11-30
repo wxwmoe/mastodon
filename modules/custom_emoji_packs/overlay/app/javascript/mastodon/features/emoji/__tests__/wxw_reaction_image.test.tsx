@@ -55,3 +55,24 @@ it('passes native emoji and missing custom artwork to the standard emoji rendere
   rerender(<ReactionImage row={{ name: 'cat@peer.example' }} />);
   expect(screen.getByText(':cat@peer.example:')).toBeTruthy();
 });
+
+it('leaves decorative missing artwork blank and displays a replacement URL when it arrives', () => {
+  const name = 'very_long_shortcode@peer.example';
+  const { container, rerender } = render(<ReactionImage row={{ name }} decorative />);
+  const placeholder = () => container.querySelector('.wxw-reaction-image-placeholder[aria-hidden="true"]');
+  expect(placeholder()).not.toBeNull();
+  expect(container.textContent).toBe('');
+
+  rerender(<ReactionImage row={{ name, static_url: '/missing.png' }} decorative />);
+  const image = container.querySelector('img')!;
+  expect(image.alt).toBe('');
+  fireEvent.error(image);
+  expect(placeholder()).not.toBeNull();
+  expect(container.textContent).toBe('');
+
+  rerender(<ReactionImage row={{ name, static_url: '/working.png' }} decorative />);
+  expect(container.querySelector('img')?.getAttribute('src')).toBe('/working.png');
+  expect(placeholder()).toBeNull();
+  rerender(<ReactionImage row={{ name: '🎉' }} decorative />);
+  expect(container.textContent).toBe('🎉');
+});

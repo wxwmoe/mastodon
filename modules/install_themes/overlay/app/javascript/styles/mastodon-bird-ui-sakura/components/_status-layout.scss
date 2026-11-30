@@ -4,7 +4,7 @@
   // Status update tinted to right
   .status:not(.status--in-thread) .hashtag-bar,
   .status__content--collapsed + .status__content__read-more-button,
-  .status:not(.status--in-thread) .status__action-bar,
+  .status:not(.status--in-thread) :is(.status__action-bar, .wxw-reaction-row),
   .status:not(.status--in-thread) .attachment-list,
   .status:not(.status--in-thread) .status__content {
     font-size: var(--font-size);
@@ -35,6 +35,7 @@
 
   // Rtl version
   [dir="rtl"] .status__action-bar,
+  [dir="rtl"] .status .wxw-reaction-row,
   [dir="rtl"] .attachment-list,
   [dir="rtl"] .status__content__read-more-button,
   [dir="rtl"] .status .status__content {
@@ -61,7 +62,7 @@
   // Grouped notification exceptions, pr30440 2024-07-11
   .notification-ungrouped .status .hashtag-bar,
   .notification-ungrouped .status .status__content,
-  .notification-ungrouped .status .status__action-bar {
+  .notification-ungrouped .status :is(.status__action-bar, .wxw-reaction-row) {
     padding-left: var(--gap-default);
   }
 

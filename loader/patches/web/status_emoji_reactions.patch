@@ -248,11 +248,11 @@
 --- a/app/javascript/mastodon/features/notifications_v2/components/notification_favourite.tsx
 +++ b/app/javascript/mastodon/features/notifications_v2/components/notification_favourite.tsx
 @@ -1,3 +1,4 @@
-+import { ReactionActors, ReactionGroupLabel, ReactionLabel } from '@/mastodon/features/emoji/wxw_notification_reactions';
++import { ReactionGroupLabel, ReactionLabel } from '@/mastodon/features/emoji/wxw_notification_reactions';
  import { FormattedMessage } from 'react-intl';
  
  import { Link } from 'react-router-dom';
-@@ -76,16 +77,28 @@
+@@ -76,16 +77,27 @@
      (state) => state.statuses.getIn([statusId, 'visibility']) === 'direct',
    );
  
@@ -270,7 +270,6 @@
    return (
      <NotificationGroupWithStatus
        type='favourite'
-+      additionalContent={reactions && found.length > 0 && notification.notifications_count > 1 ? <ReactionActors ids={found} reactions={reactions} /> : undefined}
        icon={StarIcon}
        iconId='star'
        accountIds={notification.sampleAccountIds}

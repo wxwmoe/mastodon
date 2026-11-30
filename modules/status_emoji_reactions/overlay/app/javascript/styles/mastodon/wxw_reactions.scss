@@ -12,7 +12,8 @@
 
 .reactions-bar.wxw-reaction-row {
   gap: 4px;
-  margin: 8px 0 4px;
+  margin-block: 8px 4px;
+  margin-inline: var(--status-gutter-width, var(--thread-margin, 0px)) 0;
   width: auto;
   min-inline-size: 0;
 
@@ -105,6 +106,12 @@
   max-inline-size: 100%;
   object-fit: contain;
   margin: 0;
+}
+
+.wxw-reaction-image-placeholder {
+  display: inline-block;
+  inline-size: 1em;
+  block-size: 1em;
 }
 
 .detailed-status__meta .wxw-reaction-chip button:first-child {

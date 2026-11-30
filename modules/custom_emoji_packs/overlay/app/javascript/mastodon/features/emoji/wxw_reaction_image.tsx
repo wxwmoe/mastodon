@@ -10,16 +10,26 @@ import { PickerImage } from './wxw_picker_image';
 
 export const isCustomReaction = (name: string) => /^[\w+-]+(?:@.+)?$/.test(name);
 
-export function ReactionImage({ row, picker = false }: { row: WxwReactionEmoji; picker?: boolean }) {
+interface ReactionImageProps {
+  row: WxwReactionEmoji;
+  picker?: boolean;
+  decorative?: boolean;
+}
+
+export function ReactionImage({ row, picker = false, decorative = false }: ReactionImageProps) {
   const [failed, setFailed] = useState('');
   const { hovering, handleMouseEnter, handleMouseLeave } = useHovering(autoPlayGif);
   const animate = useContext(AnimateEmojiContext) ?? (autoPlayGif || hovering);
   const url = (animate && row.url) || row.static_url;
   const showFallback = useCallback(() => setFailed(url ?? ''), [url]);
-  const code = isCustomReaction(row.name) ? `:${row.name}:` : row.name;
-  if (!url || failed === url) return <Emoji code={code} />;
+  const custom = isCustomReaction(row.name);
+  const code = custom ? `:${row.name}:` : row.name;
+  if (!url || failed === url) {
+    if (decorative && custom) return <span className='wxw-reaction-image-placeholder' aria-hidden='true' />;
+    return <Emoji code={code} />;
+  }
   const props = {
-    className: 'emojione custom-emoji', src: url, alt: code,
+    className: 'emojione custom-emoji', src: url, alt: decorative ? '' : code,
     onMouseEnter: handleMouseEnter,
     onMouseLeave: handleMouseLeave,
   };

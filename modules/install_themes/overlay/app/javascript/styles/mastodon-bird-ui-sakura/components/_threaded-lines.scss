@@ -65,7 +65,7 @@
     top: 32px;
   }
 
-  .status--in-thread .status__action-bar,
+  .status--in-thread :is(.status__action-bar, .wxw-reaction-row),
   .status--in-thread .status__content {
     padding-left: 6px;
   }
