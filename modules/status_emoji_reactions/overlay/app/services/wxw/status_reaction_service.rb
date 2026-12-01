@@ -117,7 +117,8 @@ class Wxw::StatusReactionService < BaseService
   end
 
   def remote_emoji_tag(tags, name)
-    tag = Array.wrap(tags).find { |item| item.is_a?(Hash) && item['type'] == 'Emoji' && item['name'] == name }
+    names = [name, name.delete_prefix(':').delete_suffix(':')]
+    tag = Array.wrap(tags).find { |item| item.is_a?(Hash) && item['type'] == 'Emoji' && names.include?(item['name']) }
     return unless tag && tag['icon'].is_a?(Hash) && Wxw::ReactionOriginalService.valid_target?(tag['icon']['url'])
 
     result = { 'type' => 'Emoji', 'name' => name, 'icon' => tag['icon'].slice('url') }
@@ -224,10 +225,7 @@ class Wxw::StatusReactionService < BaseService
         like['@context'] = (Array.wrap(like['@context']) + Array.wrap(tag.delete('@context'))).uniq
         like['tag'] = [tag]
       end
-      if reaction.name.present? && (!reaction.name.start_with?(':') || reaction.custom_emoji&.local?)
-        like['@context'] = Array.wrap(like['@context']) + [{ '_misskey_reaction' => 'https://misskey-hub.net/ns#_misskey_reaction' }]
-        like['content'] = like['_misskey_reaction'] = reaction.name
-      end
+      like['content'] = reaction.name if reaction.name.present? && (!reaction.name.start_with?(':') || reaction.custom_emoji&.local?)
     end
     like
   end

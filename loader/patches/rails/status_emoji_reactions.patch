@@ -20,6 +20,17 @@
    rescue ActiveRecord::RecordNotFound, Mastodon::NotPermittedError
      not_found
    end
+--- a/app/lib/activitypub/activity.rb
++++ b/app/lib/activitypub/activity.rb
+@@ -37,7 +37,7 @@
+         ActivityPub::Activity::Delete
+       when 'Follow'
+         ActivityPub::Activity::Follow
+-      when 'Like'
++      when 'Like', 'EmojiReact'
+         ActivityPub::Activity::Like
+       when 'Block'
+         ActivityPub::Activity::Block
 --- a/app/lib/activitypub/activity/like.rb
 +++ b/app/lib/activitypub/activity/like.rb
 @@ -1,6 +1,8 @@
@@ -33,6 +44,15 @@
  
 --- a/app/lib/activitypub/activity/undo.rb
 +++ b/app/lib/activitypub/activity/undo.rb
+@@ -9,7 +9,7 @@
+       undo_accept
+     when 'Follow'
+       undo_follow
+-    when 'Like'
++    when 'Like', 'EmojiReact'
+       undo_like
+     when 'Block'
+       undo_block
 @@ -55,8 +55,10 @@
    end
  

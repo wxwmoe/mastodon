@@ -14,7 +14,7 @@ RSpec.describe Wxw::ReactionRecoveryWorker do
   let(:pending) { Wxw::StatusReaction.where(pending_status_uri: target) }
 
   def activity(account: reactor, id: '1', key: '🍮')
-    { 'type' => 'Like', 'id' => "#{account.uri}/likes/#{id}", 'actor' => account.uri, 'object' => target, '_misskey_reaction' => key }
+    { 'type' => 'Like', 'id' => "#{account.uri}/likes/#{id}", 'actor' => account.uri, 'object' => target, 'content' => key }
   end
 
   def deliver(json, actor: reactor)
@@ -38,7 +38,7 @@ RSpec.describe Wxw::ReactionRecoveryWorker do
     other = Fabricate(:remote_account, domain: 'also.example')
     deliver(activity)
     deliver(activity)
-    deliver(activity(account: other).except('_misskey_reaction'), actor: other)
+    deliver(activity(account: other).except('content'), actor: other)
     expect(pending.count).to eq(2)
     serve
     recover
@@ -184,7 +184,7 @@ RSpec.describe Wxw::ReactionRecoveryWorker do
     Fabricate(:follow, account: bob_follower, target_account: reactor)
     image = 'https://peer.example/cat.png'
     stub_request(:get, image).to_return(body: Rails.root.join('spec/fixtures/files/emojo.png').binread, headers: { 'Content-Type' => 'image/png' })
-    json = activity(key: ':cat:').merge('tag' => [{ 'type' => 'Emoji', 'name' => ':cat:', 'id' => "#{reactor.uri}/emoji/cat", 'icon' => { 'url' => 'https://peer.example/cat.png' } }])
+    json = activity(key: ':cat:').merge('type' => 'EmojiReact', 'tag' => [{ 'type' => 'Emoji', 'name' => 'cat', 'id' => "#{reactor.uri}/emoji/cat", 'icon' => { 'url' => 'https://peer.example/cat.png' } }])
     deliver(json)
     serve({}, code: 404)
     recover

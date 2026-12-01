@@ -4,6 +4,9 @@ module Wxw::IncomingReaction
   include DomainControlHelper
 
   def perform
+    content = @json['content'].presence
+    return if @json['type'] != 'Like' && !content.is_a?(String)
+
     uri = @json['id']
     return unless uri.is_a?(String) && uri.present? && uri.bytesize <= 2048
     return if delete_arrived_first?(uri)
@@ -14,8 +17,7 @@ module Wxw::IncomingReaction
     status = status_from_uri(target)
     return if !status && (ActivityPub::TagManager.instance.local_uri?(target) || domain_not_allowed?(target))
 
-    value = @json['_misskey_reaction'] || @json['content'] || @json['name']
-    Wxw::StatusReactionService.new.receive(@account, status, uri, value, @json['tag'], target_uri: target)
+    Wxw::StatusReactionService.new.receive(@account, status, uri, content, @json['tag'], target_uri: target)
   end
 
   private

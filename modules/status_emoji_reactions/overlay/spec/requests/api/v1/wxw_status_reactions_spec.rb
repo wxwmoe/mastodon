@@ -476,7 +476,7 @@ RSpec.describe 'Status emoji reactions' do
       expect(response).to have_http_status(:success)
       vote = status.favourites.find_by!(account: user.account).wxw_status_reaction
       expect(vote).to have_attributes(name: ':cat:', custom_emoji_id: local.id)
-      expect(vote.payload).to include('content' => ':cat:', '_misskey_reaction' => ':cat:')
+      expect(vote.payload).to include('type' => 'Like', 'content' => ':cat:')
       expect(vote.payload.fetch('tag').sole.dig('icon', 'url')).to eq(Wxw::StatusReaction.asset(local)[:url])
       put named(source), headers: headers
       get path, headers: headers

@@ -12,27 +12,30 @@ RSpec.describe Wxw::StatusReactionService do
   end
 
   def deliver_to_inbox(json)
-    ActivityPub::Activity.factory(json, actor).perform
+    ActivityPub::ProcessActivityService.new.call(json.reverse_merge('@context' => 'https://www.w3.org/ns/activitystreams').to_json, actor)
   end
 
-  def undo(activity)
-    deliver_to_inbox('id' => "#{activity['id']}/undo", 'type' => 'Undo', 'actor' => actor.uri, 'object' => activity)
+  def undo(activity, by_id: false)
+    id = activity.fetch('id')
+    deliver_to_inbox('id' => "#{id}/undo", 'type' => 'Undo', 'actor' => actor.uri, 'object' => by_id ? id : activity)
   end
 
-  it 'recognizes the Misskey field before content and ignores delayed replay or Undo of a replaced activity' do
-    a = like(1, _misskey_reaction: '🍮', content: '😮')
-    b = like(2, content: '👍')
+  it 'keeps one favourite across Misskey and Pleroma reactions, including replays and out-of-order Undos' do
+    a = like(1, content: '😮', _misskey_reaction: '😮')
+    b = like(2, type: 'EmojiReact', content: '👍')
     deliver_to_inbox(a)
-    expect(post.favourites.sole.wxw_status_reaction.name).to eq('🍮')
+    expect(post.favourites.sole.wxw_status_reaction.name).to eq('😮')
     deliver_to_inbox(b)
-    undo(a)
+    deliver_to_inbox(b)
+    undo(a, by_id: true)
     deliver_to_inbox(a)
-    expect(post.favourites.sole.wxw_status_reaction.name).to eq('👍')
-    undo(b)
-    expect(post.favourites.reload).to be_empty
+    expect(post.reload.favourites_count).to eq(1)
+    expect(Wxw::StatusReaction.snapshots([post.id]).dig(post.id, :reactions)).to eq([{ name: '👍', count: 1 }])
+    undo(b, by_id: true)
+    expect(post.reload.favourites_count).to eq(0)
     deliver_to_inbox(b)
     expect(post.favourites.reload).to be_empty
-    c = like(3)
+    c = like(3, type: 'EmojiReact', content: '🎉')
     undo(c)
     deliver_to_inbox(c)
     expect(post.favourites.reload).to be_empty
@@ -56,7 +59,7 @@ RSpec.describe Wxw::StatusReactionService do
 
   it 'retains a favourite for an unknown shortcode without advertised artwork or a matching cache entry' do
     Fabricate(:custom_emoji, shortcode: 'internal', domain: 'other.test')
-    json = like(7, _misskey_reaction: ':internal:')
+    json = like(7, content: ':internal:')
     deliver_to_inbox(json)
     expect(post.favourites.sole.wxw_status_reaction.name).to be_nil
     expect(Wxw::StatusReaction.snapshots([post.id]).dig(post.id, :reactions)).to be_empty
@@ -97,7 +100,7 @@ RSpec.describe Wxw::StatusReactionService do
     gif = Rails.root.join('spec/fixtures/files/avatar.gif').binread
     stub_request(:get, url).to_return(body: gif, headers: { 'Content-Type' => 'image/gif' })
     tag = { 'type' => 'Emoji', 'name' => ':wave:', 'icon' => { 'type' => 'Image', 'mediaType' => 'image/gif', 'url' => url } }
-    deliver_to_inbox(like(8, _misskey_reaction: ':wave:', tag: [tag]))
+    deliver_to_inbox(like(8, type: 'EmojiReact', content: ':wave:', tag: [tag]))
 
     emoji = post.favourites.sole.wxw_status_reaction.custom_emoji
     expect(File.binread(emoji.image.path(:original))).to eq(gif)
@@ -140,8 +143,8 @@ RSpec.describe Wxw::StatusReactionService do
     prefix = "#{ActivityPub::TagManager.instance.uri_for(local)}#likes/"
     first = described_class.new.set(local, remote_post, ":#{emoji.shortcode}:")
     activity = Wxw::ReactionDelivery.where(account: local).last.payload
-    expect(activity).to include('type' => 'Like', 'id' => "#{prefix}#{first.id}", '_misskey_reaction' => ":#{emoji.shortcode}:")
-    expect(activity.fetch('tag').sole).to include('type' => 'Emoji')
+    expect(activity).to include('type' => 'Like', 'id' => "#{prefix}#{first.id}", 'content' => ":#{emoji.shortcode}:")
+    expect(activity.fetch('tag').sole).to include('type' => 'Emoji', 'name' => ":#{emoji.shortcode}:")
     replacement = described_class.new.set(local, remote_post, '👍')
     expect(replacement.id).not_to eq(first.id)
     payloads = Wxw::ReactionDelivery.where(account: local).order(:id).pluck(:payload)
@@ -156,16 +159,17 @@ RSpec.describe Wxw::StatusReactionService do
     native = FavouriteService.new.call(local, remote_post)
     bare = Wxw::ReactionDelivery.where(account: local).sole.payload
     expect(bare).to include('type' => 'Like', 'object' => remote_post.uri)
-    expect(bare.keys & %w(content _misskey_reaction tag)).to be_empty
+    expect(bare.keys & %w(content tag)).to be_empty
     explicit = described_class.new.set(local, remote_post, '❤️')
     expect(explicit.id).not_to eq(native.id)
     expect(remote_post.reload.favourites_count).to eq(1)
-    expect(Wxw::ReactionDelivery.where(account: local).sole.payload).to include('type' => 'Like', 'content' => '❤️', '_misskey_reaction' => '❤️')
+    payload = Wxw::ReactionDelivery.where(account: local).sole.payload
+    expect(payload).to include('type' => 'Like', 'content' => '❤️')
   end
 
   it 'handles explicit and unmarked inbound Likes for the same post, including a delayed Undo' do
     plain = like(20)
-    explicit = like(21, _misskey_reaction: '❤')
+    explicit = like(21, content: '❤')
     replacement = like(22)
     deliver_to_inbox(plain)
     deliver_to_inbox(explicit)
