@@ -104,9 +104,15 @@ it.each([
   const counts = screen.getAllByRole('button', { name: new RegExp('^' + messages['wxw_reactions.accounts'] + ' ') });
   expect(counts.map(button => button.getAttribute('aria-label').split(' ').at(-1))).toEqual(grouped ? ['5', '1'] : ['3', '2', '1']);
   expect(screen.getAllByRole('button', { pressed: true })).toHaveLength(1);
+  const displayedName = grouped ? 'cat' : remote.name;
   await act(async () => { fireEvent.click(counts[0]); });
-  expect(fetchReactionAccounts).toHaveBeenCalledWith('1', grouped ? 'cat' : remote.name, grouped || undefined, undefined);
-  expect(screen.getByRole('dialog').querySelector('small')?.textContent).toBe(':cat:');
+  expect(fetchReactionAccounts).toHaveBeenCalledWith('1', displayedName, grouped || undefined, undefined);
+  expect(screen.getByRole('dialog').querySelector('small')?.textContent).toBe(':' + displayedName + ':');
+  expect(counts[0].previousElementSibling.getAttribute('aria-label')).toContain(displayedName);
+  if (!grouped) {
+    await act(async () => { fireEvent.click(counts[1]); });
+    expect(screen.getByRole('dialog').querySelector('small')?.textContent).toBe(':cat:');
+  }
 });
 
 it.each([true, undefined])('fills the timeline with 16 merged chips and shows More only for additional groups (match=%s)', match => {

@@ -292,7 +292,7 @@ function ReactionAccounts({ id, row, pin }) {
     <>
       <div className='wxw-reaction-users__emoji'>
         <ReactionImage row={source} decorative />
-        <small>{isCustomReaction(source.name) ? ':' + localReactionName(source) + ':' : nativeName}</small>
+        <small>{isCustomReaction(source.name) ? ':' + source.name + ':' : nativeName}</small>
       </div>
       <div className='wxw-reaction-users__accounts'>
         {page?.accounts.map((a) => (
@@ -332,7 +332,7 @@ function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
   const delay = useRef(null);
   const skipFocus = useRef(false);
   const key = reactionRowKey(row);
-  const label = row.label ?? localReactionName(row);
+  const label = row.label ?? row.name;
   const clear = () => clearTimeout(delay.current);
   const close = useCallback((restore) => {
     clear();
@@ -390,7 +390,7 @@ function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
         type='button'
         aria-label={listOnly ? label + ' · ' + accountsLabel : row.me
           ? label + ' · ' + intl.formatMessage({ id: 'status.remove_favourite', defaultMessage: 'Remove from favorites' })
-          : intl.formatMessage({ id: 'wxw_reactions.respond', defaultMessage: 'React with {emoji}' }, { emoji: localReactionName(row) })}
+          : intl.formatMessage({ id: 'wxw_reactions.respond', defaultMessage: 'React with {emoji}' }, { emoji: label })}
         aria-pressed={listOnly ? undefined : row.me}
         onClick={listOnly ? openList : () => {
           clear();
