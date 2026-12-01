@@ -28,8 +28,6 @@ class Wxw::StatusReactionCount < ApplicationRecord
     with_connection { |connection| connection.select_rows(sql) }
   end
 
-  # Account removal can span many posts in one native DELETE. Lock the same
-  # counter rows in a stable order before the foreign-key callbacks run.
   def self.lock_for_purge(favourites)
     sql = <<~SQL
       SELECT c.status_id FROM wxw_status_reaction_counts c
@@ -56,5 +54,17 @@ class Wxw::StatusReactionCount < ApplicationRecord
       rows.each { |row| row << (row[0] == to ? emoji_id : from_emoji_id) }
     end
     ActiveRecord.after_all_transactions_commit { Wxw::ReactionBroadcastWorker.notify(status_id, account, rows) }
+  end
+
+  def self.refresh_image!(status_id, name, image_id)
+    # Keep the count and advance its xmin, which also keys the fan-out cache.
+    sql = sanitize_sql_array([<<~SQL, status_id, name])
+      UPDATE wxw_status_reaction_counts SET count = count WHERE status_id = ? AND name = ?
+      RETURNING count, (EXTRACT(EPOCH FROM clock_timestamp()) * 1000000)::bigint
+    SQL
+    count, stamp = with_connection { |c| c.select_rows(sql) }.first
+    return unless count
+
+    ActiveRecord.after_all_transactions_commit { Wxw::ReactionBroadcastWorker.notify(status_id, nil, [[name, 0, count, stamp, image_id]]) }
   end
 end

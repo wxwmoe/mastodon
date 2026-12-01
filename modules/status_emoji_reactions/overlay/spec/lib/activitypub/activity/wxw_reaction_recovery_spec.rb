@@ -182,13 +182,17 @@ RSpec.describe Wxw::ReactionRecoveryWorker do
 
   it 'can retry after an unavailable original and replay custom emoji data' do
     Fabricate(:follow, account: bob_follower, target_account: reactor)
-    image = 'https://peer.example/cat.png'
+    emoji_uri = 'https://origin.example/emojis/cat'
+    image = 'https://cdn.example/cat.png'
+    document = { '@context' => 'https://www.w3.org/ns/activitystreams', 'type' => 'Emoji', 'id' => emoji_uri, 'name' => ':cat:', 'icon' => { 'url' => image } }
+    stub_request(:get, emoji_uri).to_return(body: document.to_json, headers: { 'Content-Type' => 'application/activity+json' })
     stub_request(:get, image).to_return(body: Rails.root.join('spec/fixtures/files/emojo.png').binread, headers: { 'Content-Type' => 'image/png' })
-    json = activity(key: ':cat:').merge('type' => 'EmojiReact', 'tag' => [{ 'type' => 'Emoji', 'name' => 'cat', 'id' => "#{reactor.uri}/emoji/cat", 'icon' => { 'url' => 'https://peer.example/cat.png' } }])
+    json = activity(key: ':cat:').merge('type' => 'EmojiReact', 'tag' => [{ 'type' => 'Emoji', 'name' => 'cat', 'id' => emoji_uri }])
     deliver(json)
     serve({}, code: 404)
     recover
-    expect(pending.sole.payload.fetch('tag')).to include('name' => ':cat:')
+    expect(pending.sole.payload.fetch('tag')).to include('name' => ':cat:', 'id' => emoji_uri)
+    expect(a_request(:get, emoji_uri)).not_to have_been_made
     allow(described_class).to receive(:perform_async)
     travel_to(2.days.from_now) { Wxw::ReactionRecoveryScheduler.new.perform }
     expect(described_class).to have_received(:perform_async).with(target).once
@@ -198,7 +202,23 @@ RSpec.describe Wxw::ReactionRecoveryWorker do
       recover
     end
     expect(a_request(:get, image)).to have_been_made.once
-    expect(Status.find_by!(uri: target).favourites.sole.wxw_status_reaction.custom_emoji).to eq(CustomEmoji.find_by!(shortcode: 'cat', domain: reactor.domain))
+    expect(Status.find_by!(uri: target).favourites.sole.wxw_status_reaction.custom_emoji).to eq(CustomEmoji.find_by!(shortcode: 'cat', domain: 'origin.example'))
+  end
+
+  it 'honours a URI-only Undo between looking up the original and recording a pending reaction' do
+    json = activity
+    incoming = ActivityPub::Activity.factory(json, reactor)
+    allow(incoming).to receive(:status_from_uri).with(target).and_wrap_original do |lookup, uri|
+      status = lookup.call(uri)
+      deliver({ 'type' => 'Undo', 'actor' => reactor.uri, 'object' => json.fetch('id') })
+      status
+    end
+
+    incoming.perform
+    expect(pending).to be_empty
+    expect(described_class.jobs).to be_empty
+    deliver(json)
+    expect(pending).to be_empty
   end
 
   it 'remembers a replacement and an Undo that arrives while the original is being fetched' do

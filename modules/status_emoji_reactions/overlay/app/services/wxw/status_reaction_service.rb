@@ -3,6 +3,7 @@
 class Wxw::StatusReactionService < BaseService
   include Authorization
   include Payloadable
+  include Redisable
 
   def set(account, status, value = nil)
     status = status.proper
@@ -59,14 +60,21 @@ class Wxw::StatusReactionService < BaseService
     row = Wxw::StatusReaction.find_by(account: account, activity_uri: uri)
     return if row && row.pending_status_uri != target_uri
     name, emoji = resolve_remote(account, value, tags)
-    account.with_lock('FOR NO KEY UPDATE') do
-      row = Wxw::StatusReaction.find_or_initialize_by(account: account, activity_uri: uri)
+    with_incoming_reaction(account, uri) do |row|
       return if row.persisted? && row.pending_status_uri != target_uri
+      if emoji
+        # The cache can be purged or re-created between the download and the vote.
+        emoji = CustomEmoji.enabled.lock('FOR SHARE').find_by(shortcode: emoji.shortcode, domain: emoji.domain)
+        emoji = nil unless emoji&.image_file_name?
+        name = emoji && Wxw::StatusReaction.key(emoji)
+        payload = image_reference(emoji) if emoji
+      end
       supersede_pending(account, target_uri) if row.new_record?
       favourite = Favourite.find_by(account: account, status: status)
       previous = favourite&.wxw_status_reaction
       previous_key = previous&.name
       previous_emoji_id = previous&.custom_emoji_id
+      refresh_image = emoji && previous_key == name && image_changed?(previous, emoji, payload)
       if favourite
         favourite.touch if previous_key != name
         previous&.retire!
@@ -74,15 +82,18 @@ class Wxw::StatusReactionService < BaseService
         favourite = create_favourite(account, status)
       end
       row.update!(favourite: favourite, name: name, custom_emoji: emoji, previous_key: previous_key, previous_emoji_id: previous_emoji_id,
-                  pending_status_uri: nil, retry_at: nil, payload: nil)
+                  pending_status_uri: nil, retry_at: nil, payload: payload)
+      Wxw::StatusReactionCount.refresh_image!(status.id, name, emoji.id) if refresh_image
     end
   end
 
-  def undo(account, uri, status = nil)
-    return unless uri.is_a?(String) && uri.present? && uri.bytesize <= 2048
+  def undo(account, uri, status = nil, &unknown_reference)
+    return unknown_reference&.call unless uri.is_a?(String) && uri.present? && uri.bytesize <= 2048
     account.with_lock('FOR NO KEY UPDATE') do
       row = Wxw::StatusReaction.find_or_initialize_by(account: account, activity_uri: uri)
       if row.new_record?
+        return unknown_reference.call if unknown_reference
+
         # Pre-upgrade favourites have no stored activity URI.
         legacy = Favourite.find_by(account: account, status: status.proper) if status
         legacy.destroy! if legacy && legacy.wxw_status_reaction.nil?
@@ -97,33 +108,44 @@ class Wxw::StatusReactionService < BaseService
 
   private
 
+  def image_reference(emoji)
+    { 'image' => [emoji.image_file_name, emoji.image_file_size, emoji.image_updated_at&.utc&.iso8601(6)] }
+  end
+
+  def image_changed?(previous, emoji, payload)
+    return true if previous.custom_emoji_id != emoji.id
+    return previous.payload['image'] != payload['image'] if previous.payload&.key?('image')
+
+    # Active votes written before image metadata was recorded.
+    emoji.image_updated_at && (!previous.reacted_at || emoji.image_updated_at > previous.reacted_at)
+  end
+
+  def with_incoming_reaction(account, uri)
+    account.with_lock('FOR NO KEY UPDATE') do
+      # An untyped Undo uses Mastodon's marker until a reaction exists.
+      return if redis.exists?("delete_upon_arrival:#{account.id}:#{uri}")
+
+      yield Wxw::StatusReaction.find_or_initialize_by(account: account, activity_uri: uri)
+    end
+  end
+
   def can_receive?(account, status)
     federatable?(status) && StatusPolicy.new(account, status).favourite? &&
       (status.try(:wxw_remote_visibility).blank? || StatusPolicy.new(account, status, federation: true).favourite?)
   end
 
   def remember(account, target_uri, uri, value, tags)
-    account.with_lock('FOR NO KEY UPDATE') do
-      return if Wxw::StatusReaction.exists?(account: account, activity_uri: uri)
+    with_incoming_reaction(account, uri) do |row|
+      return if row.persisted?
 
       supersede_pending(account, target_uri)
       value = nil unless value.is_a?(String) && value.bytesize <= 128
       payload = { 'value' => value }
-      tag = remote_emoji_tag(tags, value.sub(/@\.:\z/, ':')) if value&.start_with?(':')
+      tag = Wxw::ReactionEmojiService.tag_for(tags, value.sub(/@\.:\z/, ':')) if value&.start_with?(':')
       payload['tag'] = tag if tag
-      Wxw::StatusReaction.create!(account: account, activity_uri: uri, pending_status_uri: target_uri, payload: payload, retry_at: Time.current)
+      row.update!(pending_status_uri: target_uri, payload: payload, retry_at: Time.current)
       ActiveRecord.after_all_transactions_commit { Wxw::ReactionRecoveryWorker.perform_async(target_uri) }
     end
-  end
-
-  def remote_emoji_tag(tags, name)
-    names = [name, name.delete_prefix(':').delete_suffix(':')]
-    tag = Array.wrap(tags).find { |item| item.is_a?(Hash) && item['type'] == 'Emoji' && names.include?(item['name']) }
-    return unless tag && tag['icon'].is_a?(Hash) && Wxw::ReactionOriginalService.valid_target?(tag['icon']['url'])
-
-    result = { 'type' => 'Emoji', 'name' => name, 'icon' => tag['icon'].slice('url') }
-    result['id'] = tag['id'] if Wxw::ReactionOriginalService.valid_target?(tag['id'])
-    result
   end
 
   def supersede_pending(account, target_uri)
@@ -165,30 +187,8 @@ class Wxw::StatusReactionService < BaseService
       return [nil, nil]
     end
 
-    code = match[1]
-    name = ":#{code}@#{account.domain}:"
-    return [nil, nil] if DomainBlock.reject_media?(account.domain)
-    emoji = CustomEmoji.find_by(shortcode: code, domain: account.domain)
-    return [nil, nil] if emoji&.disabled?
-
-    tag = remote_emoji_tag(tags, ":#{code}:")
-    parser = ActivityPub::Parser::CustomEmojiParser.new(tag) if tag
-    url = parser&.image_remote_url || emoji&.image_remote_url
-    if url.present? && (!emoji&.image_file_name? || emoji.image_remote_url != url)
-      emoji ||= CustomEmoji.new(shortcode: code, domain: account.domain, uri: parser&.uri)
-      emoji.image_remote_url = url
-      # Keep a cached original, including one saved concurrently by another Like.
-      emoji = CustomEmoji.find_by(shortcode: code, domain: account.domain) unless save_remote_emoji(emoji)
-    end
-    return [nil, nil] unless emoji&.image_file_name? && !emoji.disabled?
-
-    [name, emoji]
-  end
-
-  def save_remote_emoji(emoji)
-    CustomEmoji.transaction(requires_new: true) { emoji.save }
-  rescue ActiveRecord::RecordNotUnique
-    false
+    emoji = Wxw::ReactionEmojiService.new.call(account, match[1], tags)
+    [emoji && Wxw::StatusReaction.key(emoji), emoji]
   end
 
   def federated_unicode?(value)

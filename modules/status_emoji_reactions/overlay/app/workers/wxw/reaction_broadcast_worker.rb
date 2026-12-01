@@ -118,27 +118,24 @@ class Wxw::ReactionBroadcastWorker
     return self.class.perform_in(wait, bucket) if wait.positive?
 
     posts = Hash.new { |hash, id| hash[id] = [] }
-    with_image = Hash.new { |hash, id| hash[id] = [] }
     fields.each do |field, value|
       id, _, name = field.partition(':')
       next if name.empty? || id == 'sent' || fields.key?("sent:#{id}")
 
-      count, stamp, emoji = JSON.parse(value)
+      count, stamp = JSON.parse(value)
       row = { name: name, count: count }
       posts[id] << [row, stamp]
-      with_image[emoji.to_i] << row if emoji.present?
-    end
-    Wxw::StatusReaction.assets_by_id(with_image.keys).each do |id, asset|
-      with_image.fetch(id).each { |row| row.merge!(asset) }
     end
     posts.each_slice(100) do |group|
       changes = group.to_h
-      batch = Wxw::StatusReactionCount.for_broadcast(changes).group_by(&:first).map do |id, counts|
+      rows = Wxw::StatusReactionCount.for_broadcast(changes)
+      assets = Wxw::StatusReaction.assets_for(rows.filter_map { |_id, _visibility, name, count| name if count.positive? })
+      batch = rows.group_by(&:first).map do |id, counts|
         entries = changes.fetch(id.to_s)
         by_name = counts.to_h { |_id, _visibility, name, count, _seq| [name, count] }
         entries.each do |row, _stamp|
           row[:count] = by_name.fetch(row.fetch(:name))
-          row.except!(:url, :static_url, :bytes, :match) if row[:count].zero?
+          row.merge!(assets.fetch(row[:name], {})) if row[:count].positive?
         end
         post = [id.to_s, { reactions: entries, seq: counts.first.last }]
         post << 1 unless %w(public unlisted).include?(Status.visibilities.key(counts.first[1]))

@@ -53,20 +53,26 @@
        undo_like
      when 'Block'
        undo_block
-@@ -55,8 +55,10 @@
+@@ -23,7 +23,7 @@
+     # global index, we have to guess what object it is.
+     return if object_uri.nil?
+ 
+-    try_undo_announce || try_undo_accept || try_undo_follow || try_undo_like || try_undo_block || delete_later!(object_uri)
++    try_undo_announce || try_undo_accept || try_undo_follow || try_undo_block || try_undo_like
+   end
+ 
+   def try_undo_announce
+@@ -55,8 +55,7 @@
    end
  
    def try_undo_like
 -    # There is an index on accounts, but an account may have *many* favs, so this may be too costly
 -    false
-+    return false unless Wxw::StatusReaction.exists?(account: @account, activity_uri: object_uri)
-+
-+    Wxw::StatusReactionService.new.undo(@account, object_uri)
-+    true
++    Wxw::StatusReactionService.new.undo(@account, object_uri) { delete_later!(object_uri) }
    end
  
    def try_undo_block
-@@ -101,16 +103,9 @@
+@@ -101,16 +100,9 @@
    end
  
    def undo_like
@@ -608,3 +614,81 @@
    end
  
    private
+--- a/app/lib/activitypub/activity/create.rb
++++ b/app/lib/activitypub/activity/create.rb
+@@ -268,21 +268,9 @@
+   def process_emoji(tag)
+     return if skip_download?
+ 
+-    custom_emoji_parser = ActivityPub::Parser::CustomEmojiParser.new(tag)
+-
+-    return if custom_emoji_parser.shortcode.blank? || custom_emoji_parser.image_remote_url.blank?
+-
+-    emoji = CustomEmoji.find_by(shortcode: custom_emoji_parser.shortcode, domain: @account.domain)
+-
+-    return unless emoji.nil? || custom_emoji_parser.image_remote_url != emoji.image_remote_url || (custom_emoji_parser.updated_at && custom_emoji_parser.updated_at >= emoji.updated_at)
+-
+-    begin
+-      emoji ||= CustomEmoji.new(domain: @account.domain, shortcode: custom_emoji_parser.shortcode, uri: custom_emoji_parser.uri)
+-      emoji.image_remote_url = custom_emoji_parser.image_remote_url
+-      emoji.save
+-    rescue Seahorse::Client::NetworkingError => e
+-      Rails.logger.warn "Error storing emoji: #{e}"
+-    end
++    Wxw::RemoteEmojiImage.from_tag(@account, tag)
++  rescue Seahorse::Client::NetworkingError => e
++    Rails.logger.warn "Error storing emoji: #{e}"
+   end
+ 
+   def process_tagged_collection(tag)
+--- a/app/services/activitypub/process_status_update_service.rb
++++ b/app/services/activitypub/process_status_update_service.rb
+@@ -313,21 +313,9 @@
+     return if skip_download?
+ 
+     @raw_emojis.each do |raw_emoji|
+-      custom_emoji_parser = ActivityPub::Parser::CustomEmojiParser.new(raw_emoji)
+-
+-      next if custom_emoji_parser.shortcode.blank? || custom_emoji_parser.image_remote_url.blank?
+-
+-      emoji = CustomEmoji.find_by(shortcode: custom_emoji_parser.shortcode, domain: @account.domain)
+-
+-      next unless emoji.nil? || custom_emoji_parser.image_remote_url != emoji.image_remote_url || (custom_emoji_parser.updated_at && custom_emoji_parser.updated_at >= emoji.updated_at)
+-
+-      begin
+-        emoji ||= CustomEmoji.new(domain: @account.domain, shortcode: custom_emoji_parser.shortcode, uri: custom_emoji_parser.uri)
+-        emoji.image_remote_url = custom_emoji_parser.image_remote_url
+-        emoji.save
+-      rescue Seahorse::Client::NetworkingError => e
+-        Rails.logger.warn "Error storing emoji: #{e}"
+-      end
++      Wxw::RemoteEmojiImage.from_tag(@account, raw_emoji)
++    rescue Seahorse::Client::NetworkingError => e
++      Rails.logger.warn "Error storing emoji: #{e}"
+     end
+   end
+ 
+--- a/app/services/activitypub/process_account_service.rb
++++ b/app/services/activitypub/process_account_service.rb
+@@ -563,19 +563,8 @@
+ 
+   def process_emoji(tag)
+     return if skip_download?
+-    return if tag['name'].blank? || tag['icon'].blank? || tag['icon']['url'].blank?
+-
+-    shortcode = tag['name'].delete(':')
+-    image_url = tag['icon']['url']
+-    uri       = tag['id']
+-    updated   = tag['updated']
+-    emoji     = CustomEmoji.find_by(shortcode: shortcode, domain: @account.domain)
+-
+-    return unless emoji.nil? || image_url != emoji.image_remote_url || (updated && updated >= emoji.updated_at)
+-
+-    emoji ||= CustomEmoji.new(domain: @account.domain, shortcode: shortcode, uri: uri)
+-    emoji.image_remote_url = image_url
+-    emoji.save
++
++    Wxw::RemoteEmojiImage.from_tag(@account, tag)
+   end
+ 
+   def feature_approval_policy

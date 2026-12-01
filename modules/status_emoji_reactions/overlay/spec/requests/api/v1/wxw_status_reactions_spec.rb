@@ -13,6 +13,51 @@ RSpec.describe 'Status emoji reactions' do
     "#{path}/#{ERB::Util.url_encode(emoji)}"
   end
 
+  it 'keeps separate rosters for the direct account domains and the forwarded object domain' do
+    origin = 'https://social.example'
+    actor = Fabricate(:remote_account)
+    files = Rails.root.join('spec/fixtures/files')
+    tags = %w(first second).zip(%w(emojo.png mini-static.gif)).map do |tenant, filename|
+      url = "#{origin}/media/#{filename}"
+      stub_request(:get, url).to_return(body: files.join(filename).binread, headers: { 'Content-Type' => filename.ends_with?('.gif') ? 'image/gif' : 'image/png' })
+      { 'id' => "#{origin}/emojis/#{tenant}", 'type' => 'Emoji', 'name' => ':cat:', 'icon' => { 'url' => url } }
+    end
+    stub_request(:get, tags.first['id']).to_return(body: tags.first.merge('@context' => 'https://www.w3.org/ns/activitystreams').to_json,
+                                                  headers: { 'Content-Type' => 'application/activity+json' })
+    vote = lambda do |sender, tag, target = status|
+      body = { '@context' => 'https://www.w3.org/ns/activitystreams', 'id' => "#{sender.uri}/likes/#{target.id}", 'type' => 'EmojiReact',
+               'actor' => sender.uri, 'object' => ActivityPub::TagManager.instance.uri_for(target), 'content' => ':cat:', 'tag' => [tag] }
+      ActivityPub::ProcessActivityService.new.call(body.to_json, sender)
+    end
+
+    vote.call(actor, tags.first)
+    second = Fabricate(:account, domain: 'second.example', protocol: :activitypub, uri: "#{origin}/users/second")
+    vote.call(second, tags.last)
+    first = Fabricate(:account, domain: 'first.example', protocol: :activitypub, uri: "#{origin}/users/first")
+
+    get path, headers: headers
+    expect(response.parsed_body.fetch('reactions').pluck('name', 'count', 'bytes')).to contain_exactly(
+      ['cat@social.example', 1, files.join('emojo.png').size], ['cat@second.example', 1, files.join('mini-static.gif').size]
+    )
+    { 'cat@social.example' => actor, 'cat@second.example' => second }.each do |name, voter|
+      get "#{named(name)}/accounts", headers: headers
+      expect(response.parsed_body.fetch('accounts').pluck('id')).to eq([voter.id.to_s])
+    end
+    vote.call(first, tags.first)
+    vote.call(first, tags.first)
+    get path, headers: headers
+    expect(response.parsed_body.fetch('reactions').pluck('name', 'count')).to contain_exactly(['cat@social.example', 1], ['cat@first.example', 1], ['cat@second.example', 1])
+    get "#{named('cat@first.example')}/accounts", headers: headers
+    expect(response.parsed_body.fetch('accounts').pluck('id')).to eq([first.id.to_s])
+
+    Wxw::RemoteEmojiImage.from_tag(first, tags.last)
+    get "#{named('cat@first.example')}/accounts", params: { merged: 'true' }, headers: headers
+    expect(response.parsed_body.fetch('accounts').pluck('id')).to contain_exactly(first.id.to_s, second.id.to_s)
+    get path, headers: headers
+    updated = response.parsed_body.fetch('reactions').find { |r| r['name'] == 'cat@first.example' }
+    expect(updated).to include('count' => 1, 'bytes' => files.join('mini-static.gif').size)
+  end
+
   it 'renews restricted reader sets only from authorized summaries, including standard status responses' do
     owner = Fabricate(:user).account
     follower_post = Fabricate(:status, account: owner, visibility: :private)
@@ -448,6 +493,29 @@ RSpec.describe 'Status emoji reactions' do
       local
       remote
       react(peer)
+    end
+
+    it 'keeps the first vote order and uses a later active image after the remote cache was recreated' do
+      uri = "https://#{peer.domain}/emojis/cat"
+      remote.update!(uri: uri)
+      first = status.favourites.find_by!(account: peer)
+      Wxw::StatusReactionService.new.set(Fabricate(:user).account, status, '🎉')
+      remote.destroy!
+      expect(first.wxw_status_reaction.custom_emoji_id).to be_nil
+      restored = Fabricate(:custom_emoji, shortcode: 'cat', domain: peer.domain, uri: uri, image: attachment_fixture('mini-static.gif'))
+      other = Fabricate(:remote_account, domain: peer.domain)
+      react(other)
+
+      get path, headers: headers
+      rows = response.parsed_body.fetch('reactions')
+      expect(rows.pluck('name')).to eq([source, '🎉'])
+      expect(rows.first).to include('count' => 2, 'bytes' => restored.image_file_size, 'url' => end_with(restored.image.url))
+      notification = Notification.new(type: :favourite, activity: first, from_account: peer, account: status.account)
+      expect(Wxw::StatusReaction.for_notifications([notification]).dig(status.id, peer.id.to_s, :url)).to end_with(restored.image.url)
+      put named(source), headers: headers
+      expect(response).to have_http_status(:success)
+      get "#{named('cat')}/accounts", params: { merged: 'true' }, headers: headers
+      expect(response.parsed_body.fetch('accounts').pluck('id')).to contain_exactly(peer.id.to_s, other.id.to_s, user.account_id.to_s)
     end
 
     it 'matches equal byte lengths even with different artwork and federates the local emoji' do

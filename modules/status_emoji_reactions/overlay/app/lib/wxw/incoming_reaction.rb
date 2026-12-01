@@ -9,7 +9,8 @@ module Wxw::IncomingReaction
 
     uri = @json['id']
     return unless uri.is_a?(String) && uri.present? && uri.bytesize <= 2048
-    return if delete_arrived_first?(uri)
+    # Avoid fetching artwork for an already withdrawn vote. All writes check under the account lock.
+    return if content.is_a?(String) && content.start_with?(':') && delete_arrived_first?(uri)
 
     target = reaction_target
     return unless Wxw::ReactionOriginalService.valid_target?(target)
