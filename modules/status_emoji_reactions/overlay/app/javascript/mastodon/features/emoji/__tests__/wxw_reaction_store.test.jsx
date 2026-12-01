@@ -271,7 +271,7 @@ it('uses empty and populated public stream snapshots without requesting the sign
   const ids = ['1', '2'];
   const col = await openColumns('single-column', [['public', ids, ids]]);
   try {
-    const row = { name: 'cat@peer.example', count: 4, url: '/cat.gif', static_url: '/cat.png', match: true };
+    const row = { name: 'cat@peer.example', count: 4, url: '/cat.gif', static_url: '/cat.png', reactable: true };
     for (const [id, reactions] of [['1', []], ['2', [row]]]) {
       const payload = fromJS({ id, wxw_reactions: reactions, wxw_reaction_seq: '20' });
       state = state.setIn(['statuses', id], importReactionStatus(undefined, payload));
@@ -589,7 +589,7 @@ it.each(['HTTP', 'user stream'])('keeps the same visible vote when %s confirms f
 
 it('writes the qualified source, selects the local vote immediately and rolls it back on rejection', async () => {
   const id = '94';
-  const remote = { name: 'cat@peer.test', match: true, count: 3, url: '/remote.gif' };
+  const remote = { name: 'cat@peer.test', reactable: true, count: 3, url: '/remote.gif' };
   let store = fromJS({ statuses: { [id]: { wxw_own_reaction: null, wxw_reactions: [remote] } } });
   const apply = action => { store = store.updateIn(['statuses', id], row => reduceReactionStatus(row, action)); };
   let fail;
@@ -604,7 +604,7 @@ it('writes the qualified source, selects the local vote immediately and rolls it
 
 it('caches merged account pages separately and refreshes them when source membership changes at the same total', async () => {
   const id = '95';
-  const remote = { name: 'cat@first.test', match: true, count: 2 };
+  const remote = { name: 'cat@first.test', reactable: true, count: 2 };
   let store = fromJS({ statuses: { [id]: { wxw_reactions: [remote] } } });
   const load = merged => fetchReactionAccounts(id, 'cat', merged)(vi.fn(), () => store);
   test.get.mockReset().mockResolvedValue({ data: { accounts: [] } });

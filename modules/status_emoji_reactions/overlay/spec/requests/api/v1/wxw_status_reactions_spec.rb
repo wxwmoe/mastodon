@@ -58,6 +58,35 @@ RSpec.describe 'Status emoji reactions' do
     expect(updated).to include('count' => 1, 'bytes' => files.join('mini-static.gif').size)
   end
 
+  it 'accepts an enabled unlisted shortcode, then keeps its roster and withdrawal when disabled or deleted' do
+    emoji = Fabricate(:custom_emoji, shortcode: 'quiet', visible_in_picker: false)
+    get '/api/v1/custom_emojis', headers: headers
+    expect(response.parsed_body.pluck('shortcode')).not_to include('quiet')
+    put named('quiet'), headers: headers
+    expect(response).to have_http_status(:success)
+
+    get path, headers: headers
+    row = response.parsed_body.fetch('reactions').sole
+    expect(row).to include('name' => 'quiet', 'count' => 1, 'url' => be_present, 'me' => true)
+    expect(row).not_to have_key('reactable')
+
+    emoji.update!(disabled: true)
+    get "#{named('quiet')}/accounts", headers: headers
+    expect(response.parsed_body.fetch('accounts').pluck('id')).to eq([user.account_id.to_s])
+    put named('quiet'), headers: headers
+    expect(response).to have_http_status(422)
+
+    get path, headers: headers
+    expect(response.parsed_body.fetch('reactions').sole).to eq('name' => 'quiet', 'count' => 1, 'me' => true, 'reactable' => false)
+    expect(response.parsed_body.fetch('reactions').sole.keys.last(2)).to eq(%w(me reactable))
+    emoji.destroy!
+    get path, headers: headers
+    expect(response.parsed_body.fetch('reactions').sole.fetch('reactable')).to be(false)
+    delete named('quiet'), headers: headers
+    expect(response).to have_http_status(:success)
+    expect(status.favourites.reload).to be_empty
+  end
+
   it 'renews restricted reader sets only from authorized summaries, including standard status responses' do
     owner = Fabricate(:user).account
     follower_post = Fabricate(:status, account: owner, visibility: :private)
@@ -498,6 +527,7 @@ RSpec.describe 'Status emoji reactions' do
     it 'keeps the first vote order and uses a later active image after the remote cache was recreated' do
       uri = "https://#{peer.domain}/emojis/cat"
       remote.update!(uri: uri)
+      Wxw::StatusReactionService.new.receive(peer, status, "#{peer.uri}/likes/2", ':cat:', [], target_uri: ActivityPub::TagManager.instance.uri_for(status))
       first = status.favourites.find_by!(account: peer)
       Wxw::StatusReactionService.new.set(Fabricate(:user).account, status, '🎉')
       remote.destroy!
@@ -510,12 +540,21 @@ RSpec.describe 'Status emoji reactions' do
       rows = response.parsed_body.fetch('reactions')
       expect(rows.pluck('name')).to eq([source, '🎉'])
       expect(rows.first).to include('count' => 2, 'bytes' => restored.image_file_size, 'url' => end_with(restored.image.url))
+      changed = Wxw::StatusReactionCount.for_broadcast(status.id.to_s => [[source, '123']])
+      expect(changed.sole.values_at(2, 3)).to eq([source, 2])
+      expect(Wxw::StatusReaction.assets_for([source]).fetch(source)[:url]).to end_with(restored.image.url)
       notification = Notification.new(type: :favourite, activity: first, from_account: peer, account: status.account)
       expect(Wxw::StatusReaction.for_notifications([notification]).dig(status.id, peer.id.to_s, :url)).to end_with(restored.image.url)
       put named(source), headers: headers
       expect(response).to have_http_status(:success)
       get "#{named('cat')}/accounts", params: { merged: 'true' }, headers: headers
       expect(response.parsed_body.fetch('accounts').pluck('id')).to contain_exactly(peer.id.to_s, other.id.to_s, user.account_id.to_s)
+      Wxw::StatusReactionService.new.remove(other, status)
+      changed = Wxw::StatusReactionCount.for_broadcast(status.id.to_s => [[source, '124']])
+      expect(changed.find { |r| r[2] == source }[3]).to eq(1)
+      get path, headers: headers
+      expect(response.parsed_body.fetch('reactions').find { |row| row['name'] == source })
+        .to include('count' => 1, 'url' => end_with(restored.image.url))
     end
 
     it 'matches equal byte lengths even with different artwork and federates the local emoji' do
@@ -531,10 +570,10 @@ RSpec.describe 'Status emoji reactions' do
       expect(remote.image_file_size).to eq local.image_file_size
       get path, headers: headers
       row = response.parsed_body.fetch('reactions').sole
-      expect(row).to include('name' => source, 'bytes' => remote.image_file_size, 'match' => true)
-      expect(row.keys).to eq %w(name count url static_url bytes match)
+      expect(row).to include('name' => source, 'bytes' => remote.image_file_size, 'reactable' => true)
+      expect(row.keys).to eq %w(name count url static_url bytes reactable)
       selected = Wxw::StatusReaction.snapshots([status.id], peer.id).fetch(status.id).fetch(:reactions).sole
-      expect(selected.keys).to eq %i(name count url static_url bytes me match)
+      expect(selected.keys).to eq %i(name count url static_url bytes me reactable)
       post '/api/v1/wxw/statuses/reactions', params: [status.id.to_s], headers: headers, as: :json
       expect(response.parsed_body.dig(status.id.to_s, 'reactions')).to eq([row])
       get "/api/v1/statuses/#{status.id}", headers: headers
@@ -555,14 +594,25 @@ RSpec.describe 'Status emoji reactions' do
       expect(status.favourites.reload.pluck(:account_id)).to eq([peer.id])
     end
 
+    it 'lets an unlisted local match be sent and shows both sources in the merged roster' do
+      local.update!(visible_in_picker: false)
+      get path, headers: headers
+      expect(response.parsed_body.fetch('reactions').sole).to include('name' => source, 'reactable' => true)
+      put named(source), headers: headers
+      expect(response).to have_http_status(:success)
+      expect(status.favourites.find_by!(account: user.account).wxw_status_reaction.custom_emoji_id).to eq(local.id)
+      get "#{named('cat')}/accounts", params: { merged: 'true' }, headers: headers
+      expect(response.parsed_body.fetch('accounts').pluck('id')).to contain_exactly(user.account_id.to_s, peer.id.to_s)
+    end
+
     it 'rechecks current sizes, local availability, media blocks and presence on the original post before writing' do
       put named('🎉'), headers: headers
       [{ image_file_size: nil }, { image_file_size: 0 }, { image_file_size: remote.image_file_size + 1 },
-       { disabled: true }, { visible_in_picker: false }, { shortcode: 'other_cat' }].each do |attributes|
+       { disabled: true }, { shortcode: 'other_cat' }].each do |attributes|
         original = local.attributes.slice(*attributes.keys.map(&:to_s))
         local.update_columns(attributes)
         get path, headers: headers
-        expect(response.parsed_body.fetch('reactions').find { |r| r['name'] == source }).not_to have_key('match')
+        expect(response.parsed_body.fetch('reactions').find { |r| r['name'] == source }).not_to have_key('reactable')
         put named(source), headers: headers
         expect(response.status).to eq(422)
         local.update_columns(original)
@@ -616,7 +666,7 @@ RSpec.describe 'Status emoji reactions' do
       rows = response.parsed_body.fetch('reactions')
       expect(rows.pluck('name')).to eq([source, second_name, "cat@#{different.domain}"])
       expect(rows.first(2).pluck('bytes')).to eq([remote.image_file_size, small.image_file_size])
-      expect(rows).not_to include(have_key('match'))
+      expect(rows).not_to include(have_key('reactable'))
       put named(source), headers: headers
       expect(response).to have_http_status(422)
 

@@ -75,14 +75,10 @@ class Wxw::StatusReaction < ApplicationRecord
       next unless name
 
       row = { name: public_name(name), count: count }
-      image = assets[row[:name]]
-      if image
-        row[:url] = image.fetch(:url)
-        row[:static_url] = image.fetch(:static_url)
-        row[:bytes] = image[:bytes] if image.key?(:bytes)
-      end
+      image = assets.fetch(row[:name], {})
+      row.merge!(image.except(:reactable))
       row[:me] = true if selected
-      row[:match] = true if image && image[:match]
+      row[:reactable] = image[:reactable] if image.key?(:reactable)
       snapshot[:reactions] << row
     end
   end
@@ -92,7 +88,7 @@ class Wxw::StatusReaction < ApplicationRecord
     return { reactions: [], seq: flags.fetch('wxw_reaction_seq') } unless flags['wxw_counter_key']
 
     # Share counts and image lookups across recipients of the same original.
-    Rails.cache.fetch("wxw/reaction-fan-out/v5/#{id}/#{flags.fetch('wxw_counter_key')}", expires_in: 1.minute) do
+    Rails.cache.fetch("wxw/reaction-fan-out/v7/#{id}/#{flags.fetch('wxw_counter_key')}", expires_in: 1.minute) do
       snapshots([id])[id]
     end
   end
@@ -101,12 +97,18 @@ class Wxw::StatusReaction < ApplicationRecord
     custom = names.uniq.select { |name| name.include?('@') || CustomEmoji::SHORTCODE_ONLY_RE.match?(name) }
     return {} if custom.empty?
 
-    remote, local = custom.partition { |name| name.include?('@') }
-    images = remote_images(remote).merge(CustomEmoji.local.enabled.where(shortcode: local).index_by(&:shortcode))
-    matches = local_matches(images.values)
-    images.transform_values do |emoji|
+    local_emojis = CustomEmoji.local.enabled.where(shortcode: custom.map { |name| name.partition('@').first }.uniq).index_by(&:shortcode)
+    remote = remote_images(custom)
+    custom.index_with do |name|
+      shortcode, _, domain = name.partition('@')
+      local = local_emojis[shortcode]
+      emoji = domain.empty? ? local : remote[name]
       image = asset(emoji, blocked: false)
-      image[:match] = true if matches.key?(emoji.id)
+      if domain.empty?
+        image[:reactable] = false unless local
+      elsif matching_size?(emoji, local)
+        image[:reactable] = true
+      end
       image
     end
   end
@@ -129,15 +131,8 @@ class Wxw::StatusReaction < ApplicationRecord
     [emoji.domain, Wxw::RemoteEmojiImage.object_host(emoji.uri)].compact.uniq
   end
 
-  def self.local_matches(available)
-    remote = available.select { |emoji| emoji.domain && emoji.image_file_size.to_i.positive? }
-    return {} if remote.empty?
-
-    local = CustomEmoji.listed.where(shortcode: remote.map(&:shortcode).uniq).index_by(&:shortcode)
-    remote.each_with_object({}) do |emoji, matches|
-      candidate = local[emoji.shortcode]
-      matches[emoji.id] = candidate if candidate&.image_file_size == emoji.image_file_size
-    end
+  def self.matching_size?(remote, local)
+    remote && local && remote.image_file_size.to_i.positive? && remote.image_file_size == local.image_file_size
   end
 
   def self.local_match_for(status, key)
@@ -145,7 +140,10 @@ class Wxw::StatusReaction < ApplicationRecord
 
     name = public_name(key)
     remote = remote_images([name])[name]
-    local_matches([remote])[remote.id] if remote
+    return unless remote
+
+    local = CustomEmoji.local.enabled.find_by(shortcode: remote.shortcode)
+    local if matching_size?(remote, local)
   end
 
   def self.merged_keys(status, key, bytes: nil)
@@ -162,7 +160,7 @@ class Wxw::StatusReaction < ApplicationRecord
     return [key] if keys.empty? && !bytes
 
     remote = remote_images(keys.map { |name| public_name(name) })
-    local = CustomEmoji.listed.find_by(shortcode: shortcode)
+    local = CustomEmoji.local.enabled.find_by(shortcode: shortcode)
     unless bytes
       anchor = key.include?('@') ? remote[public_name(key)] : local
       return [key] unless anchor && anchor.image_file_size.to_i.positive?

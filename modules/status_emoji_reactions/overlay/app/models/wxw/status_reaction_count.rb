@@ -12,16 +12,34 @@ class Wxw::StatusReactionCount < ApplicationRecord
      FROM pg_current_snapshot() s)
   SQL
 
-  # Read just the changed pairs alongside visibility, in the same snapshot as
-  # their ordering marker. A deleted counter reads as zero.
+  # A changed shortcode may now group differently after artwork or availability
+  # changed. Refresh its active sources on this post with the same snapshot.
   def self.for_broadcast(changes)
     pairs = changes.flat_map do |id, entries|
-      entries.map { |row, _stamp| { id: id, name: row.fetch(:name), key: Wxw::StatusReaction.storage_key(row.fetch(:name)) } }
+      entries.map do |name, stamp|
+        key = Wxw::StatusReaction.storage_key(name)
+        { id: id, key: key, stamp: stamp, shortcode: (name.partition('@').first if key.start_with?(':')) }
+      end
     end
     statuses = Status.without_reblogs.joins(:account).merge(Account.without_suspended).select(:id, :visibility).reorder(nil)
     sql = sanitize_sql_array([<<~SQL, pairs.to_json])
-      SELECT s.id, s.visibility, p.name, COALESCE(c.count, 0), #{SNAPSHOT_ORDER}
-      FROM jsonb_to_recordset(?::jsonb) AS p(id bigint, name text, key text)
+      WITH changed AS (
+        SELECT * FROM jsonb_to_recordset(?::jsonb) AS p(id bigint, key text, stamp bigint, shortcode text)
+      ), shortcodes AS (
+        SELECT id, shortcode, MAX(stamp) AS stamp FROM changed p
+        WHERE shortcode IS NOT NULL
+        GROUP BY id, shortcode
+      ), requested AS (
+        SELECT id, key, stamp FROM changed
+        UNION ALL
+        SELECT c.status_id, c.name, u.stamp FROM shortcodes u
+        JOIN wxw_status_reaction_counts c ON c.status_id = u.id
+          AND (c.name = ':' || u.shortcode || ':' OR starts_with(c.name, ':' || u.shortcode || '@'))
+        WHERE NOT EXISTS (SELECT 1 FROM changed p WHERE p.id = c.status_id AND p.key = c.name)
+      )
+      SELECT s.id, s.visibility, trim(both ':' from p.key) AS name, COALESCE(c.count, 0),
+             p.stamp::text, #{SNAPSHOT_ORDER}
+      FROM requested p
       JOIN (#{statuses.to_sql}) s ON s.id = p.id
       LEFT JOIN wxw_status_reaction_counts c ON c.status_id = s.id AND c.name = p.key
     SQL

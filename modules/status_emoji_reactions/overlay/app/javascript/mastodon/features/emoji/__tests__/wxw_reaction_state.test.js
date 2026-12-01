@@ -5,6 +5,7 @@ import { importFetchedStatuses } from '@/mastodon/actions/importer';
 import api from '@/mastodon/api';
 import statusesReducer from '@/mastodon/reducers/statuses';
 
+import { visibleRecentReactions } from '../wxw_reaction_categories';
 import { confirmReaction, reactionRead } from '../wxw_reaction_reads';
 import { hasReactionRow, importReactionStatus, mergeReactionRows, reduceReactionStatus, selectReactionRows, visibleReactionRows } from '../wxw_reaction_state';
 import { receiveOwnReaction } from '../wxw_reaction_store';
@@ -14,6 +15,13 @@ const snapshot = (count, mine = false) => ({
 });
 const initial = () => importReactionStatus(undefined, fromJS({ id: '1', favourites_count: 20, favourited: true, wxw_reactions: snapshot(2, true).reactions }));
 const update = (state, reactions, seq) => reduceReactionStatus(state, { type: 'WXW_REACTION_UPDATE', reactions, seq });
+
+it('shows native and currently listed custom emoji in recents, including palette-only entries', () => {
+  const recent = ['quiet', '🎉', 'tray_cat', 'cat@peer.test', 'cat'].map(name => ({ name }));
+  const catalog = { cat: { url: '/cat.png' } };
+  expect(visibleRecentReactions(recent, catalog, [{ name: 'tray_cat' }]).map(row => row.name)).toEqual(['🎉', 'tray_cat', 'cat']);
+  expect(visibleRecentReactions(recent, catalog, undefined).map(row => row.name)).toEqual(['🎉', 'cat']);
+});
 
 it('replays user events on the imported original and lets newer public counts and personal snapshots win independently', () => {
   const id = '12345';
@@ -46,7 +54,7 @@ it('replays user events on the imported original and lets newer public counts an
 
 describe('best effort reactions', () => {
   it('groups matching origins before ranking or filling the 16 timeline slots', () => {
-    const remote = Array.from({ length: 20 }, (_, i) => ({ name: 'cat@peer' + i, count: 2, match: true }));
+    const remote = Array.from({ length: 20 }, (_, i) => ({ name: 'cat@peer' + i, count: 2, reactable: true }));
     const locals = Array.from({ length: 16 }, (_, i) => ({ name: 'local' + i, count: 3 }));
     const other = { name: 'cat@different', count: 12 };
     const onlyRemote = mergeReactionRows([...remote, other, ...locals]);
@@ -61,36 +69,53 @@ describe('best effort reactions', () => {
     }
     const ownLast = { name: 'mine', count: 1, me: true };
     expect(visibleReactionRows([...onlyRemote, ownLast], [], 'count', 16, true)).toEqual([onlyRemote[0], other, ...locals.slice(0, 13), ownLast]);
-    expect(remote[0]).toEqual({ name: 'cat@peer0', count: 2, match: true });
+    expect(remote[0]).toEqual({ name: 'cat@peer0', count: 2, reactable: true });
   });
 
-  it('updates match eligibility with live counts and ignores stale updates', () => {
-    const remote = { name: 'cat@peer.test', count: 2, url: '/cat.gif', bytes: 98, match: true };
+  it('updates reaction eligibility with live counts and ignores stale updates', () => {
+    const remote = { name: 'cat@peer.test', count: 2, url: '/cat.gif', bytes: 98, reactable: true };
     const after = update(initial(), [remote], '12');
-    expect(after.get('wxw_reactions').last().get('match')).toBe(true);
+    expect(after.get('wxw_reactions').last().get('reactable')).toBe(true);
     expect(after.get('wxw_reactions').last().get('bytes')).toBe(98);
     const unknown = update(after, [{ name: remote.name, count: 3, url: '/new.gif' }], '13');
     expect(unknown.get('wxw_reactions').last().has('bytes')).toBe(false);
     expect(unknown.get('wxw_reactions').last().get('url')).toBe('/new.gif');
-    expect(unknown.get('wxw_reactions').last().has('match')).toBe(false);
+    expect(unknown.get('wxw_reactions').last().has('reactable')).toBe(false);
     const changed = update(unknown, [{ name: remote.name, count: 3 }], '14');
-    expect(changed.get('wxw_reactions').last().has('match')).toBe(false);
+    expect(changed.get('wxw_reactions').last().has('reactable')).toBe(false);
     expect(changed.get('wxw_reactions').last().has('bytes')).toBe(false);
+    expect(changed.get('wxw_reactions').last().has('url')).toBe(false);
     expect(update(changed, [remote], '12')).toEqual(changed);
+  });
+
+  it.each([{ reactable: false }, { bytes: 147, url: '/replacement.gif' }])('splits a changed local reaction from the remote roster on the same public frame', localChange => {
+    const local = { name: 'cat', count: 2, bytes: 98 };
+    const remote = { name: 'cat@peer.test', count: 1, bytes: 98, url: '/cat.gif' };
+    const before = update(initial(), [local, { ...remote, reactable: true }], '12');
+    const grouped = state => mergeReactionRows(selectReactionRows(fromJS({ statuses: { '1': state } }), '1'))
+      .filter(row => row.name.startsWith('cat'));
+    expect(grouped(before)).toMatchObject([{ name: 'cat', count: 3 }]);
+
+    const after = update(before, [{ name: 'cat', count: 1, ...localChange }, remote], '13');
+    expect(grouped(after)).toMatchObject([
+      { name: 'cat', count: 1, ...localChange },
+      { name: 'cat@peer.test', count: 1, groupKey: 'cat:98' },
+    ]);
+    expect(update(after, [{ ...remote, reactable: true }], '12')).toEqual(after);
   });
 
   it('groups only equal positive remote sizes and shortcodes and preserves local availability priority', () => {
     const rows = [
       { name: 'cat@a', bytes: 40 }, { name: 'cat@b', bytes: 40 }, { name: 'fox@b', bytes: 40 },
       { name: 'cat@c', bytes: 42 }, { name: 'cat@d', bytes: 0 }, { name: 'cat@e' },
-      { name: 'cat', bytes: 55 }, { name: 'cat@matched', bytes: 55, match: true },
+      { name: 'cat', bytes: 55 }, { name: 'cat@matched', bytes: 55, reactable: true },
     ].map(row => ({ count: 1, ...row }));
     const grouped = mergeReactionRows(rows);
     expect(grouped.map(row => [row.name, row.count])).toEqual([
       ['cat@a', 2], ['fox@b', 1], ['cat@c', 1], ['cat@d', 1], ['cat@e', 1], ['cat', 2],
     ]);
     expect(visibleReactionRows(grouped, [], 'available', 2, true).map(row => row.name)).toEqual(['cat', 'cat@a']);
-    expect(grouped[0].match).toBeUndefined();
+    expect(grouped[0].reactable).toBeUndefined();
   });
 
   it('orders REST and per-name updates in either direction, including removals and empty snapshots', () => {

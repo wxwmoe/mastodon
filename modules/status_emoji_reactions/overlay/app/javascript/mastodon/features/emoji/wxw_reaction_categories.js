@@ -1,3 +1,10 @@
+import { isCustomReaction } from './wxw_reaction_image';
+
+export function visibleRecentReactions(recent, catalog, tray) {
+  const trayNames = new Set(tray?.map(row => row.name));
+  return recent.filter(({ name }) => !isCustomReaction(name) || Object.hasOwn(catalog, name) || trayNames.has(name));
+}
+
 export function limitTrayRows(group) {
   const viewport = group.parentElement;
   const measure = () => {

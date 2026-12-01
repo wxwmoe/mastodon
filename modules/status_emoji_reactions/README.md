@@ -34,7 +34,7 @@
 
 ## 网页回应接口
 
-原帖的 REST Status 在顶层返回回应数组 `wxw_reactions` 和读取序号 `wxw_reaction_seq`。单条及批量回应摘要在每条原帖下返回 `reactions` 和 `seq`。序号是十进制字符串。查看者已点普通喜欢时，Status 另带 `wxw_legacy_favourite: true`，在回应摘要中为 `legacy_favourite: true`。每项包含表情名 `name` 和人数 `count`。有图片时提供 `url` 和 `static_url`。原图大小为正数时，随后附上 `bytes` 供匹配和合并使用。大小未知时省略该字段。查看者选中的一项带 `me: true`，匹配本站可用表情的外站项在末尾带 `match: true`。推送使用相同的图片字段。各来源独立计数。嘟文的喜欢总数取自原版 Status 的 `favourites_count`。表情摘要与公共回应帧只更新各表情的人数。
+原帖的 REST Status 在顶层返回回应数组 `wxw_reactions` 和读取序号 `wxw_reaction_seq`。单条及批量回应摘要在每条原帖下返回 `reactions` 和 `seq`。序号是十进制字符串。查看者已点普通喜欢时，Status 另带 `wxw_legacy_favourite: true`，在回应摘要中为 `legacy_favourite: true`。每项包含表情名 `name` 和人数 `count`。有图片时提供 `url` 和 `static_url`。原图大小为正数时，随后附上 `bytes` 供匹配和合并使用。大小未知时省略该字段。查看者选中的一项带 `me: true`，可用本站同款追加回应的外站项在末尾带 `reactable: true`。从选单隐藏的本站表情仍可通过短代码或回应栏使用。已停用或移除的本站表情带 `reactable: false`，仍可查看名单和撤回自己的回应。其他项省略此字段，原生和本站表情默认可追加，外站表情默认只显示名单。推送使用相同的字段。各来源独立计数。嘟文的喜欢总数取自原版 Status 的 `favourites_count`。表情摘要与公共回应帧只更新各表情的人数。
 
 时间线的 `update` 和 `status.update` 在 `payload` 的原帖对象里携带同样的摘要。网页直接使用其中的计数，包括空数组。公共流和话题流共用摘要，个人选中状态由带账号的 Status 或个人流 `wxw.reactions` 提供。
 

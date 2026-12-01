@@ -91,7 +91,7 @@ export function fetchReactionAccounts(id, name, merged = false, bytes) {
     const rows = getState().getIn(['statuses', id, 'wxw_reactions']);
     const source = rows?.find(row => row.get('name') === name);
     const group = reactionGroupKey(name, bytes);
-    const members = merged && rows?.filter(row => reactionGroupKey(row.get('name'), row.get('bytes'), row.get('match')) === group);
+    const members = merged && rows?.filter(row => reactionGroupKey(row.get('name'), row.get('bytes'), row.get('reactable')) === group);
     const count = members ? members.map(row => row.get('name') + ':' + row.get('count')).join(',') : source?.get('count');
     const path = reactionAccountsPath(id, name, merged, bytes);
     const cached = accountPreviews.get(path);

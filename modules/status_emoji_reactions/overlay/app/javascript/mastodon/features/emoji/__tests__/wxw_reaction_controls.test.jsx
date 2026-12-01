@@ -99,7 +99,7 @@ it.each([
 ])('uses %s grouping in the detail view=%s', async (mode, detailed, grouped) => {
   getInitialState.mockReturnValue({ meta: { wxw_reaction_merge: mode } });
   fetchReactionAccounts.mockReturnValue(async () => ({ accounts: [] }));
-  const remote = { name: 'cat@peer.test', count: 3, match: true };
+  const remote = { name: 'cat@peer.test', count: 3, reactable: true };
   mount('cat', [{ name: 'cat', count: 2 }, remote, { name: 'cat@different.test', count: 1 }], undefined, detailed);
   const counts = screen.getAllByRole('button', { name: new RegExp('^' + messages['wxw_reactions.accounts'] + ' ') });
   expect(counts.map(button => button.getAttribute('aria-label').split(' ').at(-1))).toEqual(grouped ? ['5', '1'] : ['3', '2', '1']);
@@ -115,8 +115,31 @@ it.each([
   }
 });
 
-it.each([true, undefined])('fills the timeline with 16 merged chips and shows More only for additional groups (match=%s)', match => {
-  const copies = Array.from({ length: 22 }, (_, i) => ({ name: 'cat@site' + i, count: 1, bytes: 120, match }));
+it('opens the roster for an unavailable local emoji until a live update makes it available', async () => {
+  fetchReactionAccounts.mockReturnValue(async () => ({ accounts: [] }));
+  const store = mount(null, [{ name: 'quiet', count: 1, reactable: false }]);
+  const chip = screen.getByRole('button', { name: 'quiet · ' + messages['wxw_reactions.accounts'] + ' 1' });
+  expect(chip.closest('.wxw-reaction-chip').hasAttribute('data-reactable')).toBe(false);
+  await act(async () => fireEvent.click(chip));
+  expect(fetchReactionAccounts).toHaveBeenCalledOnce();
+  expect(updateReaction).not.toHaveBeenCalled();
+  act(() => store.dispatch({ type: 'WXW_REACTION_UPDATE', reactions: [{ name: 'quiet', count: 2 }] }));
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /quiet/, pressed: false })));
+  expect(updateReaction).toHaveBeenCalledExactlyOnceWith('1', expect.objectContaining({ name: 'quiet' }), false);
+});
+
+it('allows withdrawing an unavailable local emoji after a live update', async () => {
+  const store = mount('quiet', ['quiet']);
+  act(() => store.dispatch({ type: 'WXW_REACTION_UPDATE', reactions: [{ name: 'quiet', count: 1, reactable: false }] }));
+  const chip = screen.getByRole('button', { pressed: true });
+  expect(chip.closest('.wxw-reaction-chip').hasAttribute('data-reactable')).toBe(false);
+  fireEvent.click(chip);
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: '撤回' })));
+  expect(updateReaction).toHaveBeenCalledExactlyOnceWith('1', expect.objectContaining({ name: 'quiet', reactable: false }), true);
+});
+
+it.each([true, undefined])('fills the timeline with 16 merged chips and shows More only for additional groups (reactable=%s)', reactable => {
+  const copies = Array.from({ length: 22 }, (_, i) => ({ name: 'cat@site' + i, count: 1, bytes: 120, reactable }));
   const others = Array.from({ length: 16 }, (_, i) => 'other' + i);
   const more = () => screen.queryByRole('link', { name: messages['wxw_reactions.more_types'] });
   const counts = () => screen.getAllByRole('button', { name: new RegExp('^' + messages['wxw_reactions.accounts'] + ' ') });

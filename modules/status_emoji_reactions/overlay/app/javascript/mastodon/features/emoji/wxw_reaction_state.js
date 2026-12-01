@@ -79,29 +79,29 @@ export const selectReactionRows = createSelector(
 
 export const hasReactionRow = rows => rows.some(row => row.name !== '❤️');
 export const isRemoteReaction = row => (row.sourceName ?? row.name).includes('@');
-export const localReactionName = row => row.match ? row.name.split('@', 1)[0] : row.name;
+export const localReactionName = row => row.reactable ? row.name.split('@', 1)[0] : row.name;
 
-export function reactionGroupKey(name, bytes, match) {
+export function reactionGroupKey(name, bytes, reactable) {
   const at = name.indexOf('@');
   if (at < 0) return name;
   const shortcode = name.slice(0, at);
-  if (match) return shortcode;
+  if (reactable) return shortcode;
   return Number.isSafeInteger(bytes) && bytes > 0 ? shortcode + ':' + bytes : name;
 }
 
 export const reactionRowKey = row => row.groupKey ?? row.name;
 
 export function mergeReactionRows(rows, labels) {
-  if (!rows.some(row => row.match || (row.bytes > 0 && isRemoteReaction(row)))) return rows;
+  if (!rows.some(row => row.reactable || (row.bytes > 0 && isRemoteReaction(row)))) return rows;
   const groups = new Map();
   for (const row of rows) {
-    const key = reactionGroupKey(row.name, row.bytes, row.match);
+    const key = reactionGroupKey(row.name, row.bytes, row.reactable);
     const previous = groups.get(key);
     if (key === row.name && !previous) {
       groups.set(key, row);
       continue;
     }
-    const remoteOnly = !row.match && key !== row.name;
+    const remoteOnly = !row.reactable && key !== row.name;
     const representative = key === row.name ? row : previous ?? row;
     groups.set(key, {
       ...representative,
@@ -184,9 +184,11 @@ function applyCounts(status, changes) {
     else {
       let row = (before ?? ImmutableMap({ name })).set('count', count);
       row = Number.isSafeInteger(change.bytes) && change.bytes > 0 ? row.set('bytes', change.bytes) : row.delete('bytes');
-      row = change.match ? row.set('match', true) : row.delete('match');
+      row = typeof change.reactable === 'boolean' ? row.set('reactable', change.reactable) : row.delete('reactable');
       if (url) row = row.set('url', url);
+      else if (seq) row = row.delete('url');
       if (static_url) row = row.set('static_url', static_url);
+      else if (seq) row = row.delete('static_url');
       rows.set(name, row);
     }
   }

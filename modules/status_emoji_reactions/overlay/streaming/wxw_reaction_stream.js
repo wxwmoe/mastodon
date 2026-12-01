@@ -78,10 +78,10 @@ export function createReactionStreams(subscribe, unsubscribe, checkReaders, log)
             continue;
           }
         }
-        const reactions = update.reactions.map(({ name, count, url, static_url, bytes, match }) => ({
+        const reactions = update.reactions.map(({ name, count, url, static_url, bytes, reactable }) => ({
           name, count, url, static_url,
           bytes: url && Number.isSafeInteger(bytes) && bytes > 0 ? bytes : undefined,
-          match: match === true && count > 0 ? true : undefined,
+          reactable: typeof reactable === 'boolean' && count > 0 ? reactable : undefined,
         }));
         const payload = JSON.stringify({ reactions, seq: update.seq });
         for (const viewer of members) {

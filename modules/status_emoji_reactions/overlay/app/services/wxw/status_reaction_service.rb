@@ -167,7 +167,7 @@ class Wxw::StatusReactionService < BaseService
     return [native, nil] if native
     return [value, nil] if federated_unicode?(value) && status.favourites.joins(:wxw_status_reaction).exists?(wxw_status_reactions: { name: value })
     if value.match?(/\A:[\w+-]+:\z/)
-      emoji = CustomEmoji.listed.find_by(shortcode: value[1...-1])
+      emoji = CustomEmoji.local.enabled.find_by(shortcode: value[1...-1])
     elsif value.start_with?(':') && value.include?('@')
       emoji = Wxw::StatusReaction.local_match_for(status, value)
     end

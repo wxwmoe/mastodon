@@ -122,20 +122,17 @@ class Wxw::ReactionBroadcastWorker
       id, _, name = field.partition(':')
       next if name.empty? || id == 'sent' || fields.key?("sent:#{id}")
 
-      count, stamp = JSON.parse(value)
-      row = { name: name, count: count }
-      posts[id] << [row, stamp]
+      _count, stamp = JSON.parse(value)
+      posts[id] << [name, stamp]
     end
     posts.each_slice(100) do |group|
-      changes = group.to_h
-      rows = Wxw::StatusReactionCount.for_broadcast(changes)
+      rows = Wxw::StatusReactionCount.for_broadcast(group.to_h)
       assets = Wxw::StatusReaction.assets_for(rows.filter_map { |_id, _visibility, name, count| name if count.positive? })
       batch = rows.group_by(&:first).map do |id, counts|
-        entries = changes.fetch(id.to_s)
-        by_name = counts.to_h { |_id, _visibility, name, count, _seq| [name, count] }
-        entries.each do |row, _stamp|
-          row[:count] = by_name.fetch(row.fetch(:name))
-          row.merge!(assets.fetch(row[:name], {})) if row[:count].positive?
+        entries = counts.map do |_id, _visibility, name, count, stamp|
+          row = { name: name, count: count }
+          row.merge!(assets.fetch(name, {})) if count.positive?
+          [row, stamp]
         end
         post = [id.to_s, { reactions: entries, seq: counts.first.last }]
         post << 1 unless %w(public unlisted).include?(Status.visibilities.key(counts.first[1]))

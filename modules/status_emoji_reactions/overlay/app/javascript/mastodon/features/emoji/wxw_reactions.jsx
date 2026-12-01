@@ -25,7 +25,7 @@ import { emojiToUnicodeHex } from './utils';
 import { isCustomReaction, ReactionImage } from './wxw_reaction_image';
 import { NativePickerEmoji, nativePickerName } from './wxw_picker_emoji';
 import { PickerImagesContext } from './wxw_picker_image';
-import { limitTrayRows, mountReactionCategories } from './wxw_reaction_categories';
+import { limitTrayRows, mountReactionCategories, visibleRecentReactions } from './wxw_reaction_categories';
 import { hasReactionRow, isRemoteReaction, localReactionName, mergeReactionRows, reactionRowKey, selectReactionRows, visibleReactionRows } from './wxw_reaction_state';
 import { fetchReactionAccounts, reactionAccountsPath, updateReaction, useStatusReactions } from './wxw_reaction_store';
 import { useReactionTransitions } from './wxw_reaction_transitions';
@@ -60,10 +60,14 @@ function PickerItem({ row, pick }) {
   );
 }
 
-function Tray({ pick }) {
+function PickerHeader({ pick, frequentHost }) {
   const intl = useIntl();
   const dispatch = useDispatch();
   const [tray, setTray] = useState(cachedReactionTray);
+  const saved = useSelector((state) => state.getIn(['settings', 'wxwRecentReactions']));
+  const catalog = useSelector((state) => state.emojis.custom);
+  const recent = useMemo(() => visibleRecentReactions(saved?.toJS?.() ?? saved ?? [], catalog, tray), [saved, catalog, tray]);
+  const frequentLabel = intl.formatMessage({ id: 'emoji_button.recent', defaultMessage: 'Frequently used' });
   const group = useRef(null);
   useLayoutEffect(() => limitTrayRows(group.current), [tray]);
   useEffect(() => {
@@ -112,6 +116,15 @@ function Tray({ pick }) {
           <Icon id='settings' icon={SettingsIcon} />
         </button>
       </div>
+      {frequentHost && recent.length > 0 && createPortal(
+        <section className='emoji-mart-category' aria-label={frequentLabel}>
+          <div className='emoji-mart-category-label'><span aria-hidden>{frequentLabel}</span></div>
+          <ul className='emoji-mart-category-list'>
+            {recent.map(row => <li key={row.name}><PickerItem row={row} pick={pick} /></li>)}
+          </ul>
+        </section>,
+        frequentHost.element,
+      )}
     </div>
   );
 }
@@ -152,11 +165,8 @@ function confirmReaction(intl, dispatch, remove, onConfirm) {
 export function ReactionPicker({ onPick, trigger = undefined, title = undefined, currentReaction = undefined }) {
   const intl = useIntl();
   const dispatch = useDispatch();
-  const saved = useSelector((state) => state.getIn(['settings', 'wxwRecentReactions']));
-  const recent = (saved?.toJS?.() ?? saved ?? []).filter((row) => !isRemoteReaction(row));
   const [frequentHost, setFrequentHost] = useState(null);
   const pickerRef = useCallback(picker => mountReactionCategories(picker, setFrequentHost), []);
-  const frequentLabel = intl.formatMessage({ id: 'emoji_button.recent', defaultMessage: 'Frequently used' });
   const catalog = useSelector((state) => state.emojis.custom);
   const handlePick = (emoji) => {
     const asset = emoji.custom && catalog[emoji.id];
@@ -186,16 +196,7 @@ export function ReactionPicker({ onPick, trigger = undefined, title = undefined,
       onPickEmoji={handlePick}
       menuHeader={(pick) => (
         <PickerImagesContext.Provider value={frequentHost?.images ?? null}>
-          <Tray pick={pick} />
-          {frequentHost && recent.length > 0 && createPortal(
-            <section className='emoji-mart-category' aria-label={frequentLabel}>
-              <div className='emoji-mart-category-label'><span aria-hidden>{frequentLabel}</span></div>
-              <ul className='emoji-mart-category-list'>
-                {recent.map(row => <li key={row.name}><PickerItem row={row} pick={pick} /></li>)}
-              </ul>
-            </section>,
-            frequentHost.element,
-          )}
+          <PickerHeader pick={pick} frequentHost={frequentHost} />
         </PickerImagesContext.Provider>
       )}
     />
@@ -366,7 +367,7 @@ function ReactionChip({ id, row, toggle, open, show, style, leaving }) {
       if (!regions.some(el => el?.matches(':hover, :focus-within'))) close(false);
     }, 200);
   };
-  const reactable = !isRemoteReaction(row) || row.match;
+  const reactable = row.reactable ?? !isRemoteReaction(row);
   const listOnly = !reactable && (row.merged || !row.me);
   const accountsLabel = intl.formatMessage({ id: 'wxw_reactions.accounts', defaultMessage: 'People who reacted' }) + ' ' + row.count;
   const openList = () => {
