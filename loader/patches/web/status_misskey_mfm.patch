@@ -3,7 +3,7 @@
 @@ -4,2 +4,3 @@
  
 +import { mfmBlurControl, mfmElement } from '../components/wxw_mfm';
- import { richTextStyle } from './wxw_rich_text_html';
+ import { inertStyleAttribute, richTextStyle, richTextTemplate } from './wxw_rich_text_html';
 @@ -65,2 +66,3 @@
  
 +  const hasMfm = !!wrapper.content.querySelector('div.wxw-mfm-root');

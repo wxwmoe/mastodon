@@ -1,4 +1,66 @@
-import htmlConfig from '../../config/html-tags.json';
+import { defaultTreeAdapter, parseFragment, serialize } from 'parse5';
+
+import { inertStyleAttribute } from './wxw_rich_text_styles';
+
+export { inertStyleAttribute, richTextStyle } from './wxw_rich_text_styles';
+
+const templateAdapter: typeof defaultTreeAdapter = {
+  ...defaultTreeAdapter,
+  getAttrList(element) {
+    return element.attrs
+      .filter((attr) => attr.name !== inertStyleAttribute)
+      .map((attr) =>
+        attr.name === 'style' ? { ...attr, name: inertStyleAttribute } : attr,
+      );
+  },
+  getTextNodeContent(node) {
+    const parent = node.parentNode;
+    // HTML parsing consumes one initial LF in these elements, including on reparse.
+    if (node.value.startsWith('\n') && parent && defaultTreeAdapter.isElementNode(parent) &&
+        parent.namespaceURI === 'http://www.w3.org/1999/xhtml' &&
+        /^(pre|textarea|listing)$/.test(parent.tagName) && parent.childNodes[0] === node) {
+      return '\n' + node.value;
+    }
+    return node.value;
+  },
+};
+
+export function richTextTemplate(html: string) {
+  const template = document.createElement('template');
+  // Even parsing a style attribute in a detached template triggers CSP.
+  template.innerHTML = /\bstyle\b/i.test(html)
+    ? serialize(parseFragment(html), { treeAdapter: templateAdapter })
+    : html;
+  return template;
+}
+
+export function stripQuoteFallback(html: string) {
+  const fragment = parseFragment(html, { sourceCodeLocationInfo: true });
+  const pending = fragment.childNodes.slice().reverse();
+  while (pending.length) {
+    const node = pending.pop()!;
+    if (!defaultTreeAdapter.isElementNode(node)) continue;
+
+    if (node.attrs.some((attr) =>
+      attr.name === 'class' && attr.value.split(/[\t\n\f\r ]+/).includes('quote-inline'),
+    )) {
+      return withoutSourceRange(html, node.sourceCodeLocation);
+    }
+    for (let i = node.childNodes.length - 1; i >= 0; i--) {
+      pending.push(node.childNodes[i]!);
+    }
+  }
+  return html;
+}
+
+function withoutSourceRange(html: string, range?: { startOffset: number; endOffset: number } | null) {
+  return range ? html.slice(0, range.startOffset) + html.slice(range.endOffset) : html;
+}
+
+export function stripLastHtmlNode(html: string) {
+  const fragment = parseFragment(html, { sourceCodeLocationInfo: true });
+  return withoutSourceRange(html, fragment.childNodes.at(-1)?.sourceCodeLocation);
+}
 
 // NB: This function can still return unsafe HTML
 export const unescapeHTML = (html: string) => {
@@ -50,47 +112,3 @@ export const unescapeHTML = (html: string) => {
   }
   return text;
 };
-
-const allowedStyles = new Set(
-  htmlConfig.styles.flatMap((property) => {
-    // Browsers may expose allowed border shorthands as individual CSSOM properties.
-    if (/^border-(color|style|width)$/.test(property)) {
-      return [
-        property,
-        ...['top', 'right', 'bottom', 'left'].map((side) =>
-          property.replace('border-', `border-${side}-`),
-        ),
-      ];
-    }
-    if (property === 'border-radius') {
-      return [
-        property,
-        ...['top-left', 'top-right', 'bottom-right', 'bottom-left'].map(
-          (corner) => `border-${corner}-radius`,
-        ),
-      ];
-    }
-    return property;
-  }),
-);
-
-export function richTextStyle(cssText: string) {
-  // Template contents may expose an empty CSS declaration in browsers.
-  const style = document.createElement('span').style;
-  style.cssText = cssText;
-
-  return Object.fromEntries(
-    Array.from(style)
-      .filter(
-        (property) =>
-          allowedStyles.has(property) &&
-          !style.getPropertyPriority(property),
-      )
-      .map((property) => [
-        property.replace(/-([a-z])/g, (_, letter: string) =>
-          letter.toUpperCase(),
-        ),
-        style.getPropertyValue(property),
-      ]),
-  );
-}

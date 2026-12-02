@@ -120,12 +120,12 @@
          = prerender_custom_emojis(h(status.spoiler_text), status.emojis)
 -    .status__content><
 +    .status__content{ data: { wxw_emoji_preview: emoji_preview } }><
-       = prerender_custom_emojis(status_content_format(status), status.emojis)
+       = prerender_rich_text(status_content_format(status), status.emojis)
 @@ -15,3 +16,3 @@
  - else
 -  .status__content><
 +  .status__content{ data: { wxw_emoji_preview: emoji_preview } }><
-     = prerender_custom_emojis(status_content_format(status), status.emojis)
+     = prerender_rich_text(status_content_format(status), status.emojis)
 --- a/app/views/filters/statuses/_status_filter.html.haml
 +++ b/app/views/filters/statuses/_status_filter.html.haml
 @@ -7,2 +7,2 @@

@@ -1,3 +1,62 @@
+--- a/app/javascript/entrypoints/public.tsx
++++ b/app/javascript/entrypoints/public.tsx
+@@ -21,4 +21,5 @@
+ import { loadPolyfills } from '@/mastodon/polyfills';
+ import ready from '@/mastodon/ready';
++import { restorePrerenderedStyles } from '@/mastodon/utils/wxw_rich_text_styles';
+ import { assetHost } from '@/mastodon/utils/config';
+ import { getNestedProperty } from '@/mastodon/utils/objects';
+@@ -102,6 +103,9 @@
+       mode: emojiMode,
+       darkTheme,
+-    });
+-  }
++      preserveMarkup: element.matches('.admin-account-bio__content, .account-card__bio'),
++    });
++  }
++
++  restorePrerenderedStyles(document);
+ 
+   document
+--- a/app/javascript/mastodon/features/emoji/render.ts
++++ b/app/javascript/mastodon/features/emoji/render.ts
+@@ -107,6 +107,8 @@
+   mode,
+   locale,
++  preserveMarkup = false,
+ }: {
+-  element: Element;
++  element: Element | Text;
++  preserveMarkup?: boolean;
+   locale: string;
+ } & Omit<EmojiAppState, 'currentLocale'>) {
+@@ -115,5 +117,16 @@
+   }
+ 
+-  const tokens = tokenizeText(element.innerHTML);
++  if (preserveMarkup && element instanceof Element) {
++    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
++    const textNodes: Text[] = [];
++    while (walker.nextNode()) textNodes.push(walker.currentNode as Text);
++    for (const text of textNodes) {
++      await updateHtmlWithEmoji({ assetHost, darkTheme, element: text, mode, locale });
++    }
++    return;
++  }
++
++  const tokens = tokenizeText(element instanceof Text ? element.data : element.innerHTML);
++  if (element instanceof Text && tokens.every((token) => typeof token === 'string' || token.type === EMOJI_TYPE_CUSTOM)) return;
+   const newChildren: (string | Element)[] = [];
+   for (const token of tokens) {
+@@ -153,4 +166,8 @@
+   }
+ 
++  if (element instanceof Text) {
++    element.replaceWith(...newChildren);
++    return;
++  }
+   element.innerHTML = newChildren.reduce<string>(
+     (prev, curr) =>
 --- a/app/javascript/mastodon/actions/compose.js
 +++ b/app/javascript/mastodon/actions/compose.js
 @@ -1,4 +1,5 @@
@@ -596,7 +655,7 @@
 -    .replace(/<[^>]*>/g, '');
 -  return wrapper.textContent;
 -};
-+import { richTextStyle } from './wxw_rich_text_html';
++import { inertStyleAttribute, richTextStyle, richTextTemplate } from './wxw_rich_text_html';
 +
 +export { unescapeHTML } from './wxw_rich_text_html';
  
@@ -619,7 +678,17 @@
    onElement?: OnElementHandler<Arg>;
    onAttribute?: OnAttributeHandler<Arg>;
    allowedTags?: AllowedTagsType;
-@@ -110,7 +103,7 @@
+@@ -67,8 +60,7 @@
+   htmlString: string,
+   options: HTMLToStringOptions<Arg> = {},
+ ) {
+-  const wrapper = document.createElement('template');
+-  wrapper.innerHTML = htmlString;
++  const wrapper = richTextTemplate(htmlString);
+ 
+   const rootChildren: Awaited<React.ReactNode>[] = [];
+   const queue: QueueItem[] = [
+@@ -110,7 +102,7 @@
          const text = node.textContent;
          if (text) {
            if (onText) {
@@ -628,7 +697,16 @@
            } else {
              parent.push(text);
            }
-@@ -165,6 +158,11 @@
+@@ -140,7 +132,7 @@
+         const key = `html-${uniqueIdCounter++}`; // Get the current key and then increment it.
+         const props: Record<string, unknown> = { key };
+         for (const attr of node.attributes) {
+-          let name = attr.name.toLowerCase();
++          let name = attr.name === inertStyleAttribute ? 'style' : attr.name.toLowerCase();
+ 
+           // Custom attribute handler.
+           if (onAttribute) {
+@@ -165,6 +157,11 @@
              continue;
            }
  
@@ -640,7 +718,7 @@
            // Rename if needed.
            if (typeof tagAttr === 'string') {
              name = tagAttr;
-@@ -172,16 +170,8 @@
+@@ -172,16 +169,8 @@
              name = globalAttr;
            }
  
@@ -1033,3 +1111,173 @@
 +    return <Emoji code={token.code} linkText={linkText} key={`emoji-${token.code}-${index}`} />;
    });
  }
+--- a/app/javascript/mastodon/actions/importer/normalizer.js
++++ b/app/javascript/mastodon/actions/importer/normalizer.js
+@@ -2,14 +2,10 @@
+ 
+ import { expandSpoilers } from '../../initial_state';
++import { stripQuoteFallback } from '../../utils/wxw_rich_text_html';
+ 
+ import { importCustomEmoji } from './emoji';
++import { searchTextFromRawStatus } from './statuses';
+ 
+-const domParser = new DOMParser();
+-
+-export function searchTextFromRawStatus (status) {
+-  const spoilerText   = status.spoiler_text || '';
+-  const searchContent = ([spoilerText, status.content].concat((status.poll && status.poll.options) ? status.poll.options.map(option => option.title) : [])).concat(status.media_attachments.map(att => att.description)).join('\n\n').replace(/<br\s*\/?>/g, '\n').replace(/<\/p><p>/g, '\n\n');
+-  return domParser.parseFromString(searchContent, 'text/html').documentElement.textContent;
+-}
++export { searchTextFromRawStatus };
+ 
+ export function normalizeFilterResult(result) {
+@@ -19,13 +15,4 @@
+ 
+   return normalResult;
+-}
+-
+-function stripQuoteFallback(text) {
+-  const wrapper = document.createElement('div');
+-  wrapper.innerHTML = text;
+-
+-  wrapper.querySelector('.quote-inline')?.remove();
+-
+-  return wrapper.innerHTML;
+ }
+ 
+@@ -85,12 +72,11 @@
+     // status' contents, to avoid having a CW toggle with seemingly no effect.
+     if (normalStatus.spoiler_text && !normalStatus.content && !normalStatus.quote) {
+-      normalStatus.content = normalStatus.spoiler_text;
++      normalStatus.content = escapeTextContentForBrowser(normalStatus.spoiler_text);
+       normalStatus.spoiler_text = '';
+     }
+ 
+     const spoilerText   = normalStatus.spoiler_text || '';
+-    const searchContent = ([spoilerText, status.content].concat((status.poll && status.poll.options) ? status.poll.options.map(option => option.title) : [])).concat(status.media_attachments.map(att => att.description)).join('\n\n').replace(/<br\s*\/?>/g, '\n').replace(/<\/p><p>/g, '\n\n');
+ 
+-    normalStatus.search_index = domParser.parseFromString(searchContent, 'text/html').documentElement.textContent;
++    normalStatus.search_index = searchTextFromRawStatus(status);
+     normalStatus.contentHtml  = normalStatus.content;
+     normalStatus.spoilerHtml  = escapeTextContentForBrowser(spoilerText);
+--- a/app/javascript/mastodon/actions/importer/statuses.ts
++++ b/app/javascript/mastodon/actions/importer/statuses.ts
+@@ -11,6 +11,16 @@
+   StatusShape,
+ } from '@/mastodon/models/status';
++import { stripQuoteFallback, unescapeHTML } from '@/mastodon/utils/wxw_rich_text_html';
+ 
+-const domParser = new DOMParser();
++export function searchTextFromRawStatus(status: ApiStatusJSON) {
++  return [
++    status.spoiler_text,
++    unescapeHTML(status.content ?? ''),
++    ...(status.poll?.options.map((option) => option.title) ?? []),
++    ...status.media_attachments.map((attachment) => attachment.description),
++  ]
++    .filter(Boolean)
++    .join('\n\n');
++}
+ 
+ export function normalizeStatus(
+@@ -95,24 +105,10 @@
+       !normalStatus.quote
+     ) {
+-      normalStatus.content = normalStatus.spoiler_text;
++      normalStatus.content = escapeTextContentForBrowser(normalStatus.spoiler_text);
+       normalStatus.spoiler_text = '';
+     }
+ 
+     const spoilerText = normalStatus.spoiler_text ?? '';
+-    const searchContent = [spoilerText, status.content]
+-      .concat(
+-        status.poll?.options
+-          ? status.poll.options.map((option) => option.title)
+-          : [],
+-      )
+-      .concat(status.media_attachments.map((att) => att.description))
+-      .join('\n\n')
+-      .replace(/<br\s*\/?>/g, '\n')
+-      .replace(/<\/p><p>/g, '\n\n');
+-
+-    normalStatus.search_index = domParser.parseFromString(
+-      searchContent,
+-      'text/html',
+-    ).documentElement.textContent;
++    normalStatus.search_index = searchTextFromRawStatus(status);
+     normalStatus.contentHtml = normalStatus.content;
+     normalStatus.spoilerHtml = escapeTextContentForBrowser(spoilerText);
+@@ -177,11 +173,2 @@
+   };
+ }
+-
+-function stripQuoteFallback(text: string) {
+-  const wrapper = document.createElement('div');
+-  wrapper.innerHTML = text;
+-
+-  wrapper.querySelector('.quote-inline')?.remove();
+-
+-  return wrapper.innerHTML;
+-}
+--- a/app/javascript/mastodon/components/status.jsx
++++ b/app/javascript/mastodon/components/status.jsx
+@@ -36,6 +36,4 @@
+ import { FOCUS_TARGET } from './navigation_focus_target';
+ 
+-const domParser = new DOMParser();
+-
+ const messages = defineMessages({
+   public_short: { id: 'privacy.public.short', defaultMessage: 'Public' },
+@@ -54,5 +52,5 @@
+   const spoilerText = status.getIn(['translation', 'spoiler_text']) || status.get('spoiler_text');
+   const contentHtml = status.getIn(['translation', 'contentHtml']) || status.get('contentHtml');
+-  const contentText = domParser.parseFromString(contentHtml, 'text/html').documentElement.textContent;
++  const contentText = unescapeHTML(contentHtml ?? '');
+ 
+   const values = [
+--- a/app/javascript/mastodon/components/status/hooks.ts
++++ b/app/javascript/mastodon/components/status/hooks.ts
+@@ -15,4 +15,5 @@
+ import { selectStatusFilters } from '@/mastodon/selectors/filters';
+ import { useAppSelector, useAppDispatch } from '@/mastodon/store';
++import { unescapeHTML } from '@/mastodon/utils/html';
+ 
+ import { FOCUS_TARGET } from '../navigation_focus_target';
+@@ -216,5 +217,4 @@
+ export type StatusHandlers = ReturnType<typeof useStatusHandlers>;
+ 
+-const domParser = new DOMParser();
+ export function useTextForScreenReader({
+   statusId,
+@@ -236,6 +236,5 @@
+     const spoilerText = status.translation?.spoiler_text ?? status.spoiler_text;
+     const contentHtml = status.translation?.contentHtml ?? status.contentHtml;
+-    const contentText = domParser.parseFromString(contentHtml, 'text/html')
+-      .documentElement.textContent;
++    const contentText = unescapeHTML(contentHtml);
+ 
+     const values = [
+--- a/app/javascript/mastodon/components/hashtag_bar.tsx
++++ b/app/javascript/mastodon/components/hashtag_bar.tsx
+@@ -15,4 +15,5 @@
+   StatusTranslation,
+ } from '../models/status';
++import { richTextTemplate, stripLastHtmlNode } from '../utils/wxw_rich_text_html';
+ 
+ // Fit on a single line on desktop
+@@ -118,6 +119,6 @@
+   if (tagNames.length === 0) return defaultResult;
+ 
+-  const template = document.createElement('template');
+-  template.innerHTML = statusContent.trim();
++  const source = statusContent.trim();
++  const template = richTextTemplate(source);
+ 
+   const lastChild = template.content.lastChild;
+@@ -182,5 +183,5 @@
+     // - have other content in the status
+     // - dont have other content, but a media and no CW. If it has a CW, then we do not remove the content to avoid having an empty content behind the CW button
+-    statusContent = contentWithoutLastLine.innerHTML;
++    statusContent = stripLastHtmlNode(source);
+     // and add the tags to the bar
+     hashtagsInBar.push(...lastLineHashtags);
