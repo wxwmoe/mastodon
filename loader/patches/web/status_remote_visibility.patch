@@ -80,6 +80,51 @@
    language: string;
    uri: string;
    url: string;
+--- a/app/javascript/mastodon/components/visibility_icon.tsx
++++ b/app/javascript/mastodon/components/visibility_icon.tsx
+@@ -4,6 +4,10 @@
+ import LockIcon from '@/material-icons/400-24px/lock.svg?react';
+ import PublicIcon from '@/material-icons/400-24px/public.svg?react';
+ import QuietTimeIcon from '@/material-icons/400-24px/quiet_time.svg?react';
++import {
++  wxwNormalizeRemoteVisibility,
++  wxwVisibilityLabel,
++} from '@/wxw_remote_visibility/visibility';
+ import type { StatusVisibility } from 'mastodon/models/status';
+ 
+ import { Icon } from './icon';
+@@ -24,9 +28,10 @@
+   },
+ });
+ 
+-export const VisibilityIcon: React.FC<{ visibility: StatusVisibility }> = ({
+-  visibility,
+-}) => {
++export const VisibilityIcon: React.FC<{
++  visibility: StatusVisibility;
++  remoteVisibility?: StatusVisibility;
++}> = ({ visibility, remoteVisibility }) => {
+   const intl = useIntl();
+ 
+   const visibilityIconInfo = {
+@@ -54,11 +59,15 @@
+ 
+   const visibilityIcon = visibilityIconInfo[visibility];
+ 
+-  return (
++  const override = wxwNormalizeRemoteVisibility(visibility, remoteVisibility);
++  const label = wxwVisibilityLabel(intl, visibilityIcon.text, override);
++  const icon = (
+     <Icon
+       id={visibilityIcon.icon}
+       icon={visibilityIcon.iconComponent}
+-      aria-label={visibilityIcon.text}
++      aria-label={label}
+     />
+   );
++
++  return override ? <span title={label}>{icon}</span> : icon;
+ };
 --- a/app/javascript/mastodon/features/compose/components/visibility_button.tsx
 +++ b/app/javascript/mastodon/features/compose/components/visibility_button.tsx
 @@ -7,6 +7,7 @@
@@ -137,6 +182,21 @@
        if (newQuotePolicy !== quotePolicy) {
          dispatch(setComposeQuotePolicy(newQuotePolicy));
        }
+--- a/app/javascript/mastodon/features/status/components/detailed_status.tsx
++++ b/app/javascript/mastodon/features/status/components/detailed_status.tsx
+@@ -317,7 +317,11 @@
+ 
+   const visibilityLink = (
+     <>
+-      ·<VisibilityIcon visibility={status.get('visibility')} />
++      ·
++      <VisibilityIcon
++        visibility={status.get('visibility')}
++        remoteVisibility={status.get('wxw_remote_visibility')}
++      />
+     </>
+   );
+ 
 --- a/app/javascript/mastodon/features/ui/components/visibility_modal.tsx
 +++ b/app/javascript/mastodon/features/ui/components/visibility_modal.tsx
 @@ -15,6 +15,11 @@
@@ -185,27 +245,7 @@
      const disablePublicVisibilities = useAppSelector(
        selectDisablePublicVisibilities,
      );
-@@ -187,20 +196,35 @@
-       [intl],
-     );
-
--    const handleVisibilityChange = useCallback((value: string) => {
--      if (isStatusVisibility(value)) {
--        setVisibility(value);
--      }
--    }, []);
-+    const handleVisibilityChange = useCallback(
-+      (value: string) => {
-+        if (isStatusVisibility(value)) {
-+          setVisibility(value);
-+          remoteVisibility.follow(value);
-+        }
-+      },
-+      [remoteVisibility],
-+    );
-     const handleQuotePolicyChange = useCallback((value: string) => {
-       if (isQuotePolicy(value)) {
-         setQuotePolicy(value);
+@@ -198,9 +207,20 @@
        }
      }, []);
      const handleSave = useCallback(() => {
@@ -213,7 +253,7 @@
 +      onChange(
 +        visibility,
 +        disableQuotePolicy ? 'nobody' : quotePolicy,
-+        remoteVisibility.override,
++        remoteVisibility.selectedOverride,
 +      );
        onClose();
 -    }, [onChange, onClose, visibility, quotePolicy]);
@@ -223,12 +263,12 @@
 +      visibility,
 +      quotePolicy,
 +      disableQuotePolicy,
-+      remoteVisibility.override,
++      remoteVisibility.selectedOverride,
 +    ]);
 
      const uniqueId = useId();
      const visibilityLabelId = `${uniqueId}-visibility-label`;
-@@ -291,6 +315,11 @@
+@@ -291,6 +311,11 @@
                )}
              </div>
 
@@ -240,7 +280,7 @@
              <div
                className={classNames('visibility-dropdown', {
                  disabled: disableQuotePolicy,
-@@ -315,7 +344,7 @@
+@@ -315,7 +340,7 @@
                />
                <QuotePolicyHelper
                  policy={quotePolicy}
@@ -283,7 +323,7 @@
    setDragUploadEnabled,
  } from '@/mastodon/actions/compose_typed';
  import { timelineDelete } from 'mastodon/actions/timelines_typed';
-+import { wxwNormalizeRemoteVisibility, wxwNormalizeComposeRemoteVisibility, wxwSetComposeRemoteVisibility } from 'mastodon/features/compose/util/wxw_remote_visibility';
++import { wxwNormalizeRemoteVisibility, wxwSetComposeRemoteVisibility } from 'mastodon/features/compose/util/wxw_remote_visibility';
 
  import {
    COMPOSE_MOUNT,
@@ -309,47 +349,27 @@
      map.set('sensitive', state.get('default_sensitive'));
      map.set('language', state.get('default_language'));
      map.update('media_attachments', list => list.clear());
-@@ -331,7 +336,10 @@
-   if (changeComposeVisibility.match(action)) {
+@@ -332,6 +337,8 @@
      return state
        .set('privacy', action.payload)
-+      .update(wxwNormalizeComposeRemoteVisibility)
        .set('idempotencyKey', uuid());
 +  } else if (changeComposeRemoteVisibility.match(action)) {
 +    return wxwSetComposeRemoteVisibility(state, action.payload);
    } else if (changeUploadCompose.fulfilled.match(action)) {
      return state
        .set('is_changing_upload', false)
-@@ -358,7 +366,8 @@
-           return 'private';
-         }
-         return visibility;
--      });
-+      })
-+      .update(wxwNormalizeComposeRemoteVisibility);
-   } else if (quoteComposeCancel.match(action)) {
-     return state.set('quoted_status_id', null);
-   } else if (setComposeQuotePolicy.match(action)) {
-@@ -435,2 +444,4 @@
+@@ -435,2 +442,4 @@
        map.set('privacy', privacyPreference(action.status.get('visibility'), state.get('default_privacy')));
-+      const remoteVisibility = privacyPreference(action.status.get('wxw_remote_visibility') || action.status.get('visibility'), state.get('wxw_default_remote_privacy') || state.get('default_privacy'));
-+      map.set('wxw_remote_visibility', wxwNormalizeRemoteVisibility(map.get('privacy'), remoteVisibility));
++      const remoteVisibility = privacyPreference(action.status.get('wxw_remote_visibility'), state.get('wxw_default_remote_privacy'));
++      map.set('wxw_remote_visibility', remoteVisibility === 'public' ? null : remoteVisibility);
        map.set('focusDate', new Date());
-@@ -511,6 +522,7 @@
-     return state.withMutations(map => {
-       map.update('text', text => [text.trim(), `@${action.account.get('acct')} `].filter((str) => str.length !== 0).join(' '));
-       map.set('privacy', 'direct');
-+      map.update(wxwNormalizeComposeRemoteVisibility);
-       map.set('focusDate', new Date());
-       map.set('caretPosition', null);
-       map.set('idempotencyKey', uuid());
-@@ -544,4 +556,5 @@
+@@ -544,4 +553,5 @@
        map.set('in_reply_to', action.status.get('in_reply_to_id'));
        map.set('privacy', action.status.get('visibility'));
 +      map.set('wxw_remote_visibility', wxwNormalizeRemoteVisibility(action.status.get('visibility'), action.status.get('wxw_remote_visibility')));
        map.set('media_attachments', action.status.get('media_attachments').map((media) => media.set('unattached', true)));
        map.set('focusDate', new Date());
-@@ -583,4 +596,5 @@
+@@ -583,4 +593,5 @@
        map.set('in_reply_to', action.status.get('in_reply_to_id'));
        map.set('privacy', action.status.get('visibility'));
 +      map.set('wxw_remote_visibility', wxwNormalizeRemoteVisibility(action.status.get('visibility'), action.status.get('wxw_remote_visibility')));

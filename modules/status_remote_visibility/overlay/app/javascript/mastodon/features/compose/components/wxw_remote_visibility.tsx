@@ -1,6 +1,6 @@
 import { useCallback, useId, useMemo, useState } from 'react';
 
-import { defineMessages, FormattedMessage, useIntl } from 'react-intl';
+import { FormattedMessage, useIntl } from 'react-intl';
 
 import classNames from 'classnames';
 
@@ -13,7 +13,10 @@ import AlternateEmailIcon from '@/material-icons/400-24px/alternate_email.svg?re
 import LockIcon from '@/material-icons/400-24px/lock.svg?react';
 import PublicIcon from '@/material-icons/400-24px/public.svg?react';
 import QuietTimeIcon from '@/material-icons/400-24px/quiet_time.svg?react';
-import { wxwRemoteVisibilityAllowed } from '@/wxw_remote_visibility/visibility';
+import {
+  wxwRemoteVisibilityAllowed,
+  wxwVisibilityLabel,
+} from '@/wxw_remote_visibility/visibility';
 
 import {
   wxwNormalizeRemoteVisibility,
@@ -22,14 +25,6 @@ import {
 } from '../util/wxw_remote_visibility';
 
 import { messages as privacyMessages } from './privacy_dropdown';
-
-const messages = defineMessages({
-  remoteVisibility: {
-    id: 'privacy.wxw_remote_visibility',
-    defaultMessage:
-      '{visibility}, other servers: {remoteVisibility, select, public {Public} unlisted {Quiet public} private {Followers} direct {Private mention} other {{remoteVisibility}}}',
-  },
-});
 
 export const useWxwRemoteVisibility = (
   visibility: StatusVisibility,
@@ -45,28 +40,24 @@ export const useWxwRemoteVisibility = (
           | null
           | undefined,
     ) ?? null;
-  const [override, setOverride] = useState(
-    wxwNormalizeRemoteVisibility(visibility, initialOverride),
-  );
+  const [selectedOverride, setSelectedOverride] = useState(initialOverride);
+  const override = wxwNormalizeRemoteVisibility(visibility, selectedOverride);
   const onChange = useCallback(
     (value: string) => {
       if (isStatusVisibility(value)) {
-        setOverride(wxwNormalizeRemoteVisibility(visibility, value));
+        setSelectedOverride(wxwNormalizeRemoteVisibility(visibility, value));
       }
     },
     [visibility],
   );
-  const follow = useCallback((value: StatusVisibility) => {
-    setOverride((current) => wxwNormalizeRemoteVisibility(value, current));
-  }, []);
 
   return {
     visibility,
+    selectedOverride,
     override,
     value: override ?? visibility,
     quoteVisibility: wxwQuoteVisibility(visibility, override),
     onChange,
-    follow,
   };
 };
 
@@ -160,12 +151,7 @@ export const useWxwVisibilitySummary = (visibility: StatusVisibility) => {
   return useMemo(() => {
     const text = intl.formatMessage(privacyMessages[`${visibility}_short`]);
     return {
-      text: remoteVisibility
-        ? intl.formatMessage(messages.remoteVisibility, {
-            visibility: text,
-            remoteVisibility,
-          })
-        : text,
+      text: wxwVisibilityLabel(intl, text, remoteVisibility),
       restricted: wxwQuoteRestricted(visibility, remoteVisibility),
     };
   }, [intl, visibility, remoteVisibility]);

@@ -115,6 +115,153 @@ RSpec.describe 'Remote visibility in /api/v1/statuses' do
     expect(response).to have_http_status(422)
   end
 
+  context 'when replying' do
+    let(:parent) { Fabricate(:status, visibility: :public, wxw_remote_visibility: :direct) }
+
+    def post_reply(**options)
+      post '/api/v1/statuses', headers: headers, params: { status: 'A reply', in_reply_to_id: parent.id }.merge(options), as: :json
+      expect(response).to have_http_status(200)
+    end
+
+    it 'inherits the local parent audience and addresses only the new mentions' do
+      old_reader = Fabricate(:account, protocol: :activitypub, domain: 'old.example', inbox_url: 'https://old.example/inbox')
+      new_reader = Fabricate(:account, protocol: :activitypub, domain: 'new.example', inbox_url: 'https://new.example/inbox')
+      parent.mentions.create!(account: old_reader)
+
+      post_reply(visibility: 'public', status: "A reply @#{new_reader.acct}")
+
+      expect(response.parsed_body).to include(visibility: 'public', wxw_remote_visibility: 'direct')
+      reply = Status.find(response.parsed_body[:id])
+      expect(StatusReachFinder.new(reply).inboxes).to contain_exactly(new_reader.inbox_url)
+    end
+
+    it 'inherits the audience of the original post when replying through a boost' do
+      boost = ReblogService.new.call(user.account, parent)
+      follower = Fabricate(:account, protocol: :activitypub, domain: 'follower.example', inbox_url: 'https://follower.example/inbox')
+      follower.follow!(user.account)
+
+      post_reply(visibility: 'public', in_reply_to_id: boost.id)
+
+      reply = Status.find(response.parsed_body[:id])
+      expect(reply).to have_attributes(in_reply_to_id: parent.id, wxw_remote_visibility: 'direct')
+      expect(StatusReachFinder.new(reply).inboxes).to be_empty
+    end
+
+    it 'uses the stricter of the inherited audience and an applicable account default' do
+      post_reply
+      expect(response.parsed_body[:wxw_remote_visibility]).to eq 'direct'
+
+      parent.update!(wxw_remote_visibility: 'unlisted')
+      post_reply
+      expect(response.parsed_body[:wxw_remote_visibility]).to eq 'private'
+    end
+
+    it 'uses the local audience of the reply when it is already more restrictive' do
+      parent.update!(wxw_remote_visibility: 'unlisted')
+      post_reply(visibility: 'private')
+
+      expect(response.parsed_body[:visibility]).to eq 'private'
+      expect(response.parsed_body).to_not have_key(:wxw_remote_visibility)
+    end
+
+    it 'honors an explicit remote choice, including following the local audience' do
+      post_reply(visibility: 'public', wxw_remote_visibility: 'private')
+      expect(response.parsed_body[:wxw_remote_visibility]).to eq 'private'
+
+      post_reply(visibility: 'public', wxw_remote_visibility: nil)
+      expect(response.parsed_body).to_not have_key(:wxw_remote_visibility)
+    end
+
+    it 'only inherits an override from the immediate parent' do
+      child = Fabricate(:status, thread: parent, visibility: :public)
+      post_reply(in_reply_to_id: child.id, visibility: 'public')
+      expect(response.parsed_body).to_not have_key(:wxw_remote_visibility)
+    end
+
+    it 'keeps the ordinary default for a reply to a remote post' do
+      remote_author = Fabricate(:account, domain: 'peer.example')
+      remote_post = Fabricate(:status, account: remote_author, uri: 'https://peer.example/notes/1', visibility: :public)
+      post_reply(in_reply_to_id: remote_post.id)
+      expect(response.parsed_body[:wxw_remote_visibility]).to eq 'private'
+    end
+
+    it 'freezes the inherited audience when the reply is scheduled' do
+      post_reply(visibility: 'public', scheduled_at: 1.hour.from_now.iso8601)
+      scheduled = user.account.scheduled_statuses.find(response.parsed_body[:id])
+      expect(scheduled.params).to include('wxw_remote_visibility' => 'direct')
+
+      parent.update!(wxw_remote_visibility: nil)
+      PublishScheduledStatusWorker.new.perform(scheduled.id)
+      expect(user.account.statuses.find_by!(in_reply_to_id: parent.id).wxw_remote_visibility).to eq 'direct'
+    end
+  end
+
+  context 'when quoting with mentions-only remote visibility' do
+    let(:author) { Fabricate(:account, protocol: :activitypub, domain: 'quoted.example', inbox_url: 'https://quoted.example/inbox') }
+    let(:quoted) { Fabricate(:status, account: author, uri: "#{author.uri}/notes/1", quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:public] << 16) }
+    let(:parent) { Fabricate(:status, visibility: :public, wxw_remote_visibility: :direct) }
+
+    def post_quote(target: quoted, **options)
+      params = { quoted_status_id: target.id, status: 'A quote' }.merge(options)
+      post '/api/v1/statuses', headers: headers, params: params, as: :json
+    end
+
+    it 'requires an explicit mention of the remote author on a reply that inherits its audience' do
+      expect { post_quote(visibility: 'public', in_reply_to_id: parent.id) }.to_not change(user.account.statuses, :count)
+      expect(response).to have_http_status(422)
+      expect(response.parsed_body.fetch('error')).to include(I18n.t('statuses.errors.quoted_user_not_mentioned'))
+    end
+
+    it 'only accepts mentions retained by the mention service' do
+      user.account.domain_blocks.create!(domain: author.domain)
+      post_quote(visibility: 'public', wxw_remote_visibility: 'direct', status: "A quote @#{author.acct}")
+      expect(response).to have_http_status(422)
+      expect(response.parsed_body.fetch('error')).to include(I18n.t('statuses.errors.quoted_user_not_mentioned'))
+    end
+
+    it 'delivers a quote to the explicitly mentioned author when the remote audience is selected' do
+      post_quote(visibility: 'public', wxw_remote_visibility: 'direct', status: "A quote @#{author.acct}")
+      expect(response).to have_http_status(200)
+      status = Status.find(response.parsed_body.fetch('id'))
+      expect(status.quote.quoted_status).to eq(quoted)
+      expect(StatusReachFinder.new(status).inboxes).to contain_exactly(author.inbox_url)
+    end
+
+    it 'checks explicit mentions both when scheduling a quote and when publishing it' do
+      user.update!(settings_attributes: { wxw_default_remote_privacy: 'direct' })
+      schedule = 1.hour.from_now.iso8601
+      expect { post_quote(scheduled_at: schedule) }.to_not change(ScheduledStatus, :count)
+      expect(response).to have_http_status(422)
+
+      expect { post_quote(scheduled_at: schedule, status: "A quote @#{author.acct}") }.to_not change(Mention, :count)
+      expect(response).to have_http_status(200)
+      scheduled = user.account.scheduled_statuses.find(response.parsed_body.fetch('id'))
+      expect(scheduled.params.fetch('wxw_remote_visibility')).to eq('direct')
+      PublishScheduledStatusWorker.new.perform(scheduled.id)
+      status = user.account.statuses.sole
+      expect(status.active_mentions.pluck(:account_id)).to eq([author.id])
+      expect(StatusReachFinder.new(status).inboxes).to contain_exactly(author.inbox_url)
+    end
+
+    it 'rechecks the mention if the author is blocked after scheduling' do
+      post_quote(visibility: 'public', wxw_remote_visibility: 'direct', scheduled_at: 1.hour.from_now.iso8601, status: "A quote @#{author.acct}")
+      expect(response).to have_http_status(200)
+      scheduled = user.account.scheduled_statuses.find(response.parsed_body.fetch('id'))
+      user.account.domain_blocks.create!(domain: author.domain)
+
+      expect { PublishScheduledStatusWorker.new.perform(scheduled.id) }.to_not change(user.account.statuses, :count)
+    end
+
+    it 'allows a locally public quote of a local author without an explicit mention' do
+      local_post = Fabricate(:status, quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:public] << 16)
+      post_quote(target: local_post, visibility: 'public', in_reply_to_id: parent.id)
+      expect(response).to have_http_status(200)
+      status = Status.find(response.parsed_body.fetch('id'))
+      expect(status.quote.quoted_status).to eq(local_post)
+      expect(StatusReachFinder.new(status).inboxes).to be_empty
+    end
+  end
+
   it 'keeps both visibility values unchanged during native text editing and returns the override for redrafting' do
     status = Fabricate(:status, account: user.account, visibility: :public, wxw_remote_visibility: :private)
 

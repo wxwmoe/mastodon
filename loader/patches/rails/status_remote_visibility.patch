@@ -536,7 +536,19 @@
      @scheduled_at = @options[:scheduled_at]&.to_datetime
      @scheduled_at = nil if scheduled_in_the_past?
    rescue ArgumentError
-@@ -267,6 +270,7 @@
+@@ -112,7 +115,9 @@
+   def safeguard_private_mention_quote!(status)
+-    return if @quoted_status.nil? || @visibility.to_sym != :direct
++    return unless wxw_quote_requires_mention?(status)
++
++    process_mentions_service.call(status) if scheduled?
+ 
+     # The mentions array test here is awkward because the relationship is not persisted at this time
+-    return if @quoted_status.account_id == @account.id || status.mentions.to_a.any? { |mention| mention.account_id == @quoted_status.account_id && !mention.silent }
++    return if status.mentions.to_a.any? { |mention| mention.account_id == @quoted_status.account_id && !mention.silent? && !mention.destroyed? }
+ 
+     status.errors.add(:base, I18n.t('statuses.errors.quoted_user_not_mentioned'))
+@@ -267,6 +272,7 @@
        sensitive: @sensitive,
        spoiler_text: @options[:spoiler_text] || '',
        visibility: @visibility,
@@ -544,7 +556,7 @@
        language: valid_locale_cascade(@options[:language], @account.user&.preferred_posting_language, I18n.default_locale),
        application: @options[:application],
        rate_limit: @options[:with_rate_limit],
-@@ -290,6 +294,7 @@
+@@ -290,6 +296,7 @@
 
    def scheduled_options
      @options.dup.tap do |options_hash|

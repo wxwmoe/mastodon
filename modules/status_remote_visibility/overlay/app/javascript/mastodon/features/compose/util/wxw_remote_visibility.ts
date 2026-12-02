@@ -31,29 +31,15 @@ export const wxwQuoteRestricted = (
     wxwQuoteVisibility(visibility, remoteVisibility),
   );
 
-export const wxwNormalizeComposeRemoteVisibility = (state: ComposeState) =>
-  state.set(
-    'wxw_remote_visibility',
-    wxwNormalizeRemoteVisibility(
-      state.get('privacy') as StatusVisibility,
-      state.get('wxw_remote_visibility') as StatusVisibility | null,
-    ),
-  );
-
 export const wxwSetComposeRemoteVisibility = (
   state: ComposeState,
   remoteVisibility: StatusVisibility | null,
-) => {
-  const normalizedState = wxwNormalizeComposeRemoteVisibility(state);
-  const nextState = wxwNormalizeComposeRemoteVisibility(
-    normalizedState.set('wxw_remote_visibility', remoteVisibility),
-  );
-
-  return nextState.get('wxw_remote_visibility') ===
-    normalizedState.get('wxw_remote_visibility')
-    ? nextState
-    : nextState.set('idempotencyKey', uuid());
-};
+) =>
+  state.get('wxw_remote_visibility') === remoteVisibility
+    ? state
+    : state
+        .set('wxw_remote_visibility', remoteVisibility)
+        .set('idempotencyKey', uuid());
 
 export const wxwComposeVisibilityParams = (state: ComposeState) => {
   const visibility = state.get('privacy') as StatusVisibility;
