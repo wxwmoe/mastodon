@@ -32,42 +32,80 @@
 
 启用本模块后，网页的「自动」表情样式优先使用 Twemoji。关闭模块时从构建清单移除对应模块，保留现有喜欢和扩展表。重新启用即可读取之前的收藏及回应。
 
-## 网页回应接口
+## 客户端接口
 
-原帖的 REST Status 在顶层返回回应数组 `wxw_reactions` 和读取序号 `wxw_reaction_seq`。单条及批量回应摘要在每条原帖下返回 `reactions` 和 `seq`。序号是十进制字符串。查看者已点普通喜欢时，Status 另带 `wxw_legacy_favourite: true`，在回应摘要中为 `legacy_favourite: true`。每项包含表情名 `name` 和人数 `count`。有图片时提供 `url` 和 `static_url`。原图大小为正数时，随后附上 `bytes` 供匹配和合并使用。大小未知时省略该字段。查看者选中的一项带 `me: true`，可用本站同款追加回应的外站项在末尾带 `reactable: true`。从选单隐藏的本站表情仍可通过短代码或回应栏使用。已停用或移除的本站表情带 `reactable: false`，仍可查看名单和撤回自己的回应。其他项省略此字段，原生和本站表情默认可追加，外站表情默认只显示名单。推送使用相同的字段。各来源独立计数。嘟文的喜欢总数取自原版 Status 的 `favourites_count`。表情摘要与公共回应帧只更新各表情的人数。
+实例声明字段为 `configuration.statuses.wxw_reaction`。客户端可以从普通嘟文响应取得首屏数据，订阅原帖接收计数变化，通过个人流同步自己的选择。
 
-时间线的 `update` 和 `status.update` 在 `payload` 的原帖对象里携带同样的摘要。网页直接使用其中的计数，包括空数组。公共流和话题流共用摘要，个人选中状态由带账号的 Status 或个人流 `wxw.reactions` 提供。
+### 嘟文和回应摘要
 
-以下路径使用 `/api/v1/wxw/statuses` 前缀。表情名使用摘要中的 `name`，作为一个 URL 路径段编码。
+`GET /api/v1/statuses/:id`、时间线以及原版 `update`、`status.update` 事件都在原帖的 Status 顶层提供 `wxw_reactions` 和 `wxw_reaction_seq`。转嘟读取 `reblog` 内的原帖。空数组也是有效摘要。公共流和话题流的嘟文可以供所有读者共用，只有带查看者身份的快照或个人流才能确定自己的选中状态。
 
-| 操作 | 请求 |
+| 数据 | 字段 |
 | --- | --- |
-| 读取单条摘要 | `GET /:id/reactions` |
-| 批量读取摘要 | `POST /reactions`，JSON 体为 `["123","456"]`，每批最多 100 个不同 ID，结果以可见原帖 ID 为键 |
-| 添加或改选 | `PUT /:id/reactions/:name` |
-| 撤回指定表情 | `DELETE /:id/reactions/:name` |
-| 查看回应者 | `GET /:id/reactions/:name/accounts`，可传 `limit` 和上一页返回的 `next_max_id` 作为 `max_id`。加 `merged=true` 可查整组。纯外站组使用短代码和原图字节数，例如 `cat/accounts?merged=true&bytes=120`，各页共用同一组条件。昵称含自定义表情时，`emojis` 提供所属实例的短代码、原图与静态图，支持连续表情 |
+| Status | `wxw_reactions`、`wxw_reaction_seq`。查看者已点普通喜欢时另有 `wxw_legacy_favourite: true` |
+| 回应摘要 | `{"reactions":[{"name":"🎉","count":2,"me":true}],"seq":"12345"}`。普通喜欢时另有 `legacy_favourite: true` |
+| 表情项 | `name`、`count`。有图片时附 `url`、`static_url`，已知原图大小时附正整数 `bytes`。查看者选中的项带 `me: true`。喜欢总数取 Status 的 `favourites_count` |
+| 能否追加 | 原生表情和本站短代码默认可用。外站同款可用时附 `reactable: true`，已停用或移除的本站表情附 `reactable: false`。仅从选单隐藏的表情仍可使用 |
 
-登录网页通过现有 WebSocket 订阅已加载的原帖。单栏从 1500 条起检查回看的分组，服务端在 1536 条满额时淘汰最早的订阅。单栏和多栏都按时间线每 20 条补订，回到顶部时检查首组，翻到组首或组尾的 4 条时顺着滚动方向预订相邻组。转嘟按原帖去重，只发送缺少的订阅。切换时间线时释放该栏独占的订阅。WebSocket 不可用时，前台网页每 30 秒补取当前可见的原帖。
+`name` 沿用公告回应的写法，分别为 Unicode 表情 `🎉`、本站短代码 `cat` 或外站短代码 `cat@social.example`。各来源独立计数。把 `name` 编码为单个 URL 路径段。
+
+以下接口共用前缀 `/api/v1/wxw/statuses`。读取操作按原帖可见性返回数据。表中列出用户令牌可以使用的细分权限。
+
+| 操作 | 请求 | 权限与响应 |
+| --- | --- | --- |
+| 单帖摘要 | `GET /:id/reactions` | `read:statuses`，直接返回一份摘要 |
+| 批量摘要 | `POST /reactions`，JSON 请求体为 `["123","456"]` | `read:statuses`，最多 100 个不同 ID，按可见原帖 ID 返回，例如 `{"123":{"reactions":[],"seq":"12345"}}` |
+| 添加或改选 | `PUT /:id/reactions/:name` | `write:favourites`，成功返回 `{}` |
+| 撤回指定表情 | `DELETE /:id/reactions/:name` | `write:favourites`，成功返回 `{}` |
+| 查看回应者 | `GET /:id/reactions/:name/accounts` | `read:accounts`，返回 `accounts` 和 `next_max_id`。默认 40 人，`limit` 上限 80。下一页把游标传作 `max_id`，到末页时游标为 `null` |
+
+查询合并名单时加 `merged=true`。纯外站组可用短代码和原图字节数查询，例如 `GET /api/v1/wxw/statuses/123/reactions/cat/accounts?merged=true&bytes=120`，翻页沿用相同条件。名单中的账号含 `id`、`acct`、`display_name`、`avatar`、`avatar_static`，开启猫耳时另有 `is_cat: true`。昵称含自定义表情时，`emojis` 提供 `shortcode`、`url` 和 `static_url`，可用于渲染连续表情。
+
+### 托盘、普通喜欢和通知
+
+| 操作 | 接口与响应 |
+| --- | --- |
+| 读取本人的回应托盘 | `GET /api/v1/wxw/emoji/reactions`（`read:accounts`）返回有序数组，例如 `[{"name":"👍"},{"name":"❤️"}]`。自定义表情附可用图片字段。按账号保存 `ETag`，再次请求可使用 `If-None-Match` |
+| 打开托盘管理 | `POST /api/v1/wxw/emoji/reactions`（`write:accounts`）打开或创建托盘，返回 `{"edit_url":"…"}` |
+| 普通喜欢 | 使用原版 `POST /api/v1/statuses/:id/favourite` 和 `POST /api/v1/statuses/:id/unfavourite`。明确选择 ❤️ 时才调用表情回应接口 |
+| 喜欢通知 | `GET /api/v1/notifications` 以及 WebSocket 的 `notification` 事件保留 `type: "favourite"`。明确选择表情时另带 `wxw_reaction`，例如 `{"name":"🎉"}`。普通喜欢省略该字段 |
+| 聚合通知 | `GET /api/v2/notifications` 及 `GET /api/v2/notifications/:group_key` 在对应通知组的 `wxw_reactions` 中按样本账号 ID 列出明确选择的表情，例如 `{"42":{"name":"🎉"}}` |
+
+### WebSocket 帧
+
+在 `GET /api/v2/instance` 的 `configuration.urls.streaming`（v1 为 `urls.streaming_api`）后接 `/api/v1/streaming/`，复用同一条已认证的 WebSocket。`wxw:reactions` 接受 `read:statuses` 或 `read`。上行每行都是一条独立的 JSON 帧，`statuses` 使用原帖 ID 字符串。最后一条释放此连接上的所有按帖回应订阅。
+
+```jsonl
+{"type":"subscribe","stream":"user"}
+{"type":"subscribe","stream":"wxw:reactions","statuses":["123","456"]}
+{"type":"unsubscribe","stream":"wxw:reactions","statuses":["456"]}
+{"type":"unsubscribe","stream":"wxw:reactions"}
+```
+
+下行沿用 Mastodon 帧格式。`stream` 是数组，`payload` 是 JSON 字符串，读取外层帧后再解码一次。以下分别是按帖人数更新、本人选择表情、本人撤回。
+
+```jsonl
+{"stream":["wxw:reactions","123"],"event":"update","payload":"{\"reactions\":[{\"name\":\"🎉\",\"count\":5}],\"seq\":\"12345\"}"}
+{"stream":["user"],"event":"wxw.reactions","payload":"{\"status_id\":\"123\",\"name\":\"🎉\",\"reactions\":[{\"name\":\"🎉\",\"count\":5}],\"seq\":\"12345\"}"}
+{"stream":["user"],"event":"wxw.reactions","payload":"{\"status_id\":\"123\",\"reactions\":[{\"name\":\"🎉\",\"count\":4}],\"seq\":\"12346\"}"}
+```
+
+- 按帖更新以 10 秒为窗口，每帧只含同一原帖发生变化的表情，原帖 ID 在 `stream[1]`。用 `count` 覆盖该表情人数，归零时移除该项，其他表情和本人选中状态保留。帧内共用十进制字符串 `seq`，按表情比较序号的数值可避免迟到的计数覆盖新值。
+- 个人流事件即时同步选中的 `name` 和相关人数。普通喜欢用 `legacy_favourite: true` 表示并省略 `name`，撤回时两者都省略。本人操作和个人流先后到达，同一状态只应用一次。个人流不可用时可用单帖摘要校准。
+- 订阅成功后直接等待更新，不发送确认帧。每连接最多保留 1536 个原帖，满额时淘汰最早的订阅。重连后重新订阅。仅关注者、私信等受限帖需要当前账号最近一小时内读取过该帖的可见摘要。
+
+### 网页订阅和服务端投递
+
+网页首屏和翻页各发送一批新增原帖 ID，实时新帖按 100 毫秒合并。单栏从 1500 条起检查回看的分组。单栏和多栏都按时间线每 20 条补订，回到顶部时检查首组，翻到组首或组尾的 4 条时顺着滚动方向预订相邻组。转嘟按原帖去重，只发送缺少的订阅。切栏时先释放该栏独占的订阅，再发新订阅。WebSocket 不可用时，前台网页每 30 秒补取当前可见的原帖。
 
 高级多栏共用 1000 条软上限，同一原帖只占一条。翻页时优先释放本栏最早订阅、已经离屏且由本栏独占的原帖。如果可释放的条目不足，暂时超出软上限。达到连接的 1536 条上限时，各栏正在显示的原帖优先保留。
 
-首屏和翻页各发送一批新增原帖 ID，实时新帖按 100 毫秒合并。`subscribe` 的 `statuses` 是 ID 字符串数组，例如 `{"type":"subscribe","stream":"wxw:reactions","statuses":["123","456"]}`。部分退订使用同样的数组，全退时发送 `{"type":"unsubscribe","stream":"wxw:reactions"}`。切栏时先发退订，再发新订阅。公开和未列出的嘟文直接投递给订阅者。仅关注者、私信等受限嘟文返回摘要时，Rails 在该原帖的 Redis 有序集合中把当前读者的有效期续至一小时后，并清除已过期成员。最后一次读取一小时后，整个键到期。受限帖有更新且本进程有人订阅时，Streaming 在首次查询中用 `ZCARD` 读取集合大小。集合为空就结束本次投递。集合成员数不超过本进程订阅该帖的账号数，且不超过 2,048 时，用 `ZRANGE` 取出仍有效的读者，与本进程订阅账号取交集。其余情况用 `ZMSCORE` 按每批最多 2,048 个订阅账号核对有效期。
+公开和未列出的嘟文直接投递给订阅者。受限嘟文返回摘要时，Rails 在原帖的 Redis 有序集合中把当前读者的有效期续至一小时后，并清除已过期成员。最后一次读取一小时后，整个键到期。受限帖有更新且本进程有人订阅时，Streaming 先用 `ZCARD` 读取集合大小。集合为空就结束本次投递。集合成员数不超过本进程订阅该帖的账号数且不超过 2048 时，用 `ZRANGE` 取出仍有效的读者，与本进程订阅账号取交集。其余情况用 `ZMSCORE` 每批核对最多 2048 个订阅账号的有效期。
 
-回应按 10 秒窗口合并后广播，广播时在查询原帖可见性的同一条 SQL 中，按主键读取发生变化的表情人数。每帧只含一条帖子的变化，整帧共用一个读取序号 `seq`。网页按表情比较序号，迟到的帧仍可更新其他表情。公共推送使用 `"event":"update"`，`stream` 为 `["wxw:reactions","123"]`，第二项是原帖 ID。`payload` 是 JSON 字符串，解码后例如 `{"reactions":[{"name":"❤️","count":5},{"name":"cat@social.example","count":0}],"seq":"12345"}`。
-
-`name` 沿用公告的写法。原生表情直接使用 Unicode，本站自定义表情使用短代码（如 `cat`），外站表情带来源域名（如 `cat@social.example`）。`count` 是每种表情当前的人数，归零时发送 `0`。人数大于零且有可用图片时，附带 `url` 和 `static_url`，网页可直接展示。
-
-回应者名单返回 `accounts` 和 `next_max_id`。人数由嘟文摘要和公共推送提供。重连时重新订阅当前保留的原帖，刷新页面可读取整帖的当前计数。自己的操作立即显示，个人流 `wxw.reactions` 带原帖 `status_id`、选中的 `name`，以及同一快照中相关表情的 `reactions` 和 `seq`。普通喜欢的个人确认省略 `name`，另带 `legacy_favourite: true`。撤回时这两个字段都省略，人数归零的表情返回 `count: 0`。同一选择只计一次，其他窗口收到个人流时也立即显示。公共更新只校准人数。写入成功返回 `{}`。个人流不可用时，网页重新获取该帖摘要。
-
-Rails 通过 Redis 频道 `timeline:wxw:reactions` 批量发送计数。每个数组代表一条原帖，公开帖为 `[原帖 ID, {reactions, seq}]`，受限帖在末尾加 `1`。例如 `[["123",{"reactions":[{"name":"❤️","count":5}],"seq":"12345"}],["456",{"reactions":[{"name":"👍","count":0}],"seq":"12345"},1]]`。
+广播时，Rails 在查询原帖可见性的同一条 SQL 中按主键读取发生变化的表情人数，通过 Redis 频道 `timeline:wxw:reactions` 批量发送。每个数组代表一条原帖，公开帖为 `[原帖 ID, {reactions, seq}]`，受限帖在末尾加 `1`。
 
 每个 Streaming 进程共用一个回应 Redis 频道，按原帖从内存找到订阅者并筛选接收人。回应的订阅和投递均无需 Streaming 查询 PostgreSQL。公共更新最多排队 1024 条，满时丢弃最旧的一条。单条 WebSocket 已积压 1 MiB 时跳过该连接的公共回应更新。刷新页面可读取当前计数。
 
 有效的联邦喜欢、表情回应及待补取原帖的活动保留其活动 ID。撤回或被取代的 ID 保留七天，以识别重复或迟到的活动。
-
-单条和实时通知通过 `wxw_reaction` 携带明确选择的表情。聚合通知的 `wxw_reactions` 仅列出样本账号中有明确表情的条目，以账号 ID 为键。普通喜欢沿用原通知。回应者列表返回 `id`、`acct`、`display_name`、`avatar`、`avatar_static`，开启猫耳的账号另带 `is_cat: true`。
-
-`GET /api/v1/wxw/emoji/reactions` 返回当前账号的托盘表情，支持使用 `ETag` 进行私有缓存校验。`POST /api/v1/wxw/emoji/reactions` 创建或打开托盘，响应含 `edit_url`。
 
 外站自定义回应复用本站缓存的同来源表情。需要补图时，使用活动中同名 Emoji 标签的图片地址，或该表情上次提供的地址。补图失败时优先保留可用的缓存原图，两者都不可用时按普通喜欢处理。仅收到短代码不会触发按名称查询。

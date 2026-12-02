@@ -1,3 +1,10 @@
+--- a/app/serializers/rest/instance_serializer.rb
++++ b/app/serializers/rest/instance_serializer.rb
+@@ -83,3 +83,4 @@
++        wxw_note_mime_types: Account.wxw_note_formats.values,
+       },
+ 
+       statuses: {
 --- a/app/models/account.rb
 +++ b/app/models/account.rb
 @@ -104,2 +104,3 @@
@@ -11,11 +18,11 @@
 -  def account_bio_format(account)
 -    html_aware_format(account.note, account.local?)
 +  def account_bio_format(account, federation: false)
-+    formatter = account.wxw_bio_formatter(federation: federation)
++    formatter = account.wxw_note_formatter(federation: federation)
 +    return html_aware_format(account.note, account.local?) unless formatter
 +
 +    html = formatter.to_s
-+    federation ? Wxw::FederationHtml.format(html, preserve_ruby: account.wxw_bio_format == 'mfm') : html
++    federation ? Wxw::FederationHtml.format(html, preserve_ruby: Wxw::PostFormat::CONTENT_TYPES['mfm'] == account.wxw_content_type) : html
    end
 --- a/app/serializers/activitypub/actor_serializer.rb
 +++ b/app/serializers/activitypub/actor_serializer.rb
@@ -26,33 +33,36 @@
    end
 --- a/app/controllers/api/v1/profiles_controller.rb
 +++ b/app/controllers/api/v1/profiles_controller.rb
-@@ -26,2 +26,3 @@
-       :note,
-+      :wxw_bio_format,
-       :avatar,
+@@ -3,2 +3,4 @@
+ class Api::V1::ProfilesController < Api::BaseController
++  prepend Wxw::ProfileFormatParams
++
+   before_action -> { doorkeeper_authorize! :profile, :read, :'read:accounts' }, except: [:update]
 --- a/app/controllers/api/v1/accounts/credentials_controller.rb
 +++ b/app/controllers/api/v1/accounts/credentials_controller.rb
-@@ -28,2 +28,3 @@
-       :note,
-+      :wxw_bio_format,
-       :avatar,
+@@ -3,2 +3,4 @@
+ class Api::V1::Accounts::CredentialsController < Api::BaseController
++  prepend Wxw::ProfileFormatParams
++
+   before_action -> { doorkeeper_authorize! :profile, :read, :'read:accounts' }, except: [:update]
 --- a/app/serializers/rest/profile_serializer.rb
 +++ b/app/serializers/rest/profile_serializer.rb
-@@ -14,2 +14,4 @@
+@@ -14,2 +14,5 @@
               :attribution_domains
 +
-+  attributes :wxw_bio_format, :wxw_bio_formats
++  attribute :wxw_content_type, key: :content_type
++  attribute(:wxw_note_mime_types) { Account.wxw_note_formats.values }
  
 --- a/app/serializers/rest/credential_account_serializer.rb
 +++ b/app/serializers/rest/credential_account_serializer.rb
 @@ -15,2 +15,3 @@
        note: object.note,
-+      wxw_bio_format: object.wxw_bio_format,
++      content_type: object.wxw_content_type,
        fields: object.fields.map(&:to_h),
 --- a/spec/requests/api/v1/profiles_spec.rb
 +++ b/spec/requests/api/v1/profiles_spec.rb
 @@ -49,2 +49,4 @@
            'note' => account.note,
-+          'wxw_bio_format' => 'plain',
-+          'wxw_bio_formats' => account.wxw_bio_formats,
++          'content_type' => 'text/plain',
++          'wxw_note_mime_types' => Account.wxw_note_formats.values,
            'formatted_note' => account.note,

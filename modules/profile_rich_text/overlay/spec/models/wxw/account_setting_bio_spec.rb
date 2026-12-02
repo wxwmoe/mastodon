@@ -3,6 +3,19 @@
 require 'rails_helper'
 
 RSpec.describe Wxw::AccountSetting do
+  it 'rejects unsupported MIME and storage values on a local profile' do
+    account = Fabricate(:account)
+    expect { account.wxw_content_type = 'markdown' }.to raise_error(ArgumentError, 'Invalid content type')
+    account.wxw_note_settings = { 'format' => 'unsupported' }
+    expect(account).not_to be_valid
+    expect(account.errors.of_kind?(:note, :inclusion)).to be(true)
+  end
+
+  it 'reads an ordinary remote summary as HTML' do
+    account = Fabricate(:account, domain: 'peer.example', note: '<p>Hello</p>')
+    expect(account.wxw_content_type).to eq('text/html')
+  end
+
   it 'allows an absent bio, new format names and format-specific metadata' do
     account = Fabricate(:account)
     described_class.write_key(account.id, 'is_cat', true)

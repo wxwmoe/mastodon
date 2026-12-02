@@ -10,6 +10,14 @@ RSpec.describe 'Personal emoji packs' do
   let(:first_pack) { Wxw::EmojiPack.create!(name: 'Alpha', user: user) }
   let(:second_pack) { Wxw::EmojiPack.create!(name: 'Beta', user: user) }
 
+  it 'advertises personal emoji packs only in /api/v2/instance' do
+    get '/api/v2/instance'
+    expect(response.parsed_body.dig('configuration', 'accounts', 'wxw_emoji_packs')).to be(true)
+
+    get '/api/v1/instance'
+    expect(response.parsed_body.fetch('configuration').fetch('accounts')).not_to have_key('wxw_emoji_packs')
+  end
+
   describe 'GET /api/v1/custom_emojis' do
     include_context 'with API authentication'
 

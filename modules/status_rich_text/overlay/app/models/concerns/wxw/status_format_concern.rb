@@ -23,9 +23,7 @@ module Wxw::StatusFormatConcern
   end
 
   def wxw_content_type=(value)
-    raise ArgumentError, 'Invalid content type' unless value.nil? || Wxw::PostFormat::CONTENT_TYPES.value?(value)
-
-    wxw_write_setting(:text_type, value == 'text/plain' ? nil : Wxw::PostFormat::CONTENT_TYPES.key(value))
+    wxw_write_setting(:text_type, Wxw::PostFormat.stored_format(value))
   end
 
   def wxw_content_type_changed?

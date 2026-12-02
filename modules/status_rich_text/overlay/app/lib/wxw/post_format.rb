@@ -28,6 +28,12 @@ class Wxw::PostFormat
   MARKDOWN_PLUGINS = { syntax_highlighter: nil }.freeze
 
   class << self
+    def stored_format(content_type, formats: CONTENT_TYPES)
+      return if content_type.nil? || content_type == 'text/plain'
+
+      formats.key(content_type) || raise(ArgumentError, 'Invalid content type')
+    end
+
     def render(text, content_type, status = nil)
       return '' if text.blank?
 

@@ -2,12 +2,26 @@
 
 在 `build.sh` 中选择 `account_settings`、`status_settings`、`status_rich_text` 和 `profile_rich_text`。个人简介默认使用纯文本，可以在「编辑个人资料 → 个人简介」中选择 Markdown 或 HTML。
 
-`GET /api/v1/profile` 的 `wxw_bio_formats` 列出本站可用的简介格式。通过 `PATCH /api/v1/profile` 或 `PATCH /api/v1/accounts/update_credentials` 更新时，`note` 使用原文，`wxw_bio_format` 指定格式。省略格式会沿用当前设置。编辑接口和本人账号的 `source` 返回原文及格式，公开账号接口的 `note` 和联邦资料的 `summary` 返回 HTML。
-
 格式保存在 `wxw_account_settings` 的 `bio` 键中。切换新版服务前执行前置迁移 `20260812131426`。纯文本简介可省略 `bio`，写入时须提供含非空字符串 `format` 的对象。可选格式由 Rails 按已启用的模块校验。此前已启用猫耳的实例沿用迁移 `20260812131424` 建立的表和已有数据。自定义构建列表需显式选中依赖模块。
+
+## 客户端接口
+
+实例声明字段为 `configuration.accounts.wxw_note_mime_types`，数组给出可选格式及其顺序。基础模块返回 `["text/plain","text/markdown","text/html"]`，启用 MFM 简介后返回 `["text/plain","text/x.misskeymarkdown","text/markdown","text/html"]`。
+
+| 操作 | 接口与字段 |
+| --- | --- |
+| 显示简介 | `GET /api/v1/accounts/:id` 的 `note` 是已渲染的 HTML |
+| 读取编辑内容 | `GET /api/v1/profile` 返回原文 `note`、当前格式 `content_type`、可选格式 `wxw_note_mime_types` 和 HTML 预览 `formatted_note`。使用 `GET /api/v1/accounts/verify_credentials` 时，从 `source.note`、`source.content_type` 读取原文和格式 |
+| 保存简介 | `PATCH /api/v1/profile` 或 `PATCH /api/v1/accounts/update_credentials` 接受 `{"note":"**你好**","content_type":"text/markdown"}`。省略格式会沿用已保存的值，指定不支持的格式会返回 HTTP 422 |
+
+WebSocket 沿用原版账号对象。解码时间线 `update`、`status.update` 或通知 `notification` 的 `payload` 后，按 REST 的方式显示 `account.note`。以下节选了时间线帧中的简介字段。打开编辑器时通过本人接口取原文。
+
+```json
+{"stream":["user"],"event":"update","payload":"{\"id\":\"123\",\"account\":{\"id\":\"42\",\"note\":\"<p><strong>你好</strong></p>\"}}"}
+```
 
 ## Misskey MFM
 
-同时选择 `profile_misskey_mfm` 和 `status_misskey_mfm` 后，简介选项依次为纯文本、Misskey MFM、Markdown 和 HTML，对应 `plain`、`mfm`、`markdown`、`html`。
+同时选择 `profile_misskey_mfm` 和 `status_misskey_mfm` 后，简介选项依次为纯文本、Misskey MFM、Markdown 和 HTML，对应 `text/plain`、`text/x.misskeymarkdown`、`text/markdown`、`text/html`。
 
 本站通过 ActivityPub 的 `summary` 发布兼容 HTML，通过 `_misskey_summary` 发布 MFM 简介原文。外站账号在收录或刷新时同步原文，缺少可用原文时使用对方的 HTML 简介。昵称支持 `:cat::cat:` 连写，联邦发送时会在已识别的表情两边加入零宽空格，编辑器保留输入的昵称。

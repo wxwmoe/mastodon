@@ -204,6 +204,20 @@ docker compose up -d
 | [modules/](modules/) | 模块声明、独立实现、测试、素材和使用说明 |
 | `src/` | 生成的最终源码，不纳入版本控制 |
 
+### 能力声明
+
+`GET /api/v2/instance` 会在 `configuration` 列出当前实例启用的模块
+
+| 模块 | 字段 | 启用时的值 |
+| --- | --- | --- |
+| [misskey_cat_ears](modules/misskey_cat_ears/README.md#客户端接口) | `accounts.wxw_is_cat` | `true`，支持猫耳账号标记 |
+| [custom_emoji_packs](modules/custom_emoji_packs/README.md#客户端接口) | `accounts.wxw_emoji_packs` | `true`，登录后可通过 `/api/v1/custom_emojis` 读取个人表情包分组和顺序 |
+| [profile_rich_text](modules/profile_rich_text/README.md#客户端接口) | `accounts.wxw_note_mime_types` | `text/plain`、`text/x.misskeymarkdown`、`text/markdown`、`text/html`，简介可用格式 |
+| [status_emoji_reactions](modules/status_emoji_reactions/README.md#客户端接口) | `statuses.wxw_reaction` | `true`，支持嘟文表情回应 |
+| [status_remote_visibility](modules/status_remote_visibility/README.md#客户端接口) | `statuses.wxw_remote_visibility` | `true`，支持嘟文外站可见性 |
+
+停用对应模块时省略该字段，嘟文可用格式读取 `statuses.supported_mime_types`
+
 ## 版权声明
 
 > (> ʌ <) 都看到这了，点个 Star 吧 ~

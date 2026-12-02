@@ -13,6 +13,16 @@ RSpec.describe 'Status emoji reactions' do
     "#{path}/#{ERB::Util.url_encode(emoji)}"
   end
 
+  it 'advertises status reactions only in /api/v2/instance' do
+    get '/api/v2/instance'
+    statuses = response.parsed_body.fetch('configuration').fetch('statuses')
+    expect(statuses.fetch('wxw_reaction')).to be(true)
+    expect(statuses.keys).to end_with(*statuses.keys.grep(/\Awxw_/))
+
+    get '/api/v1/instance'
+    expect(response.parsed_body.fetch('configuration').fetch('statuses')).not_to have_key('wxw_reaction')
+  end
+
   it 'keeps separate rosters for the direct account domains and the forwarded object domain' do
     origin = 'https://social.example'
     actor = Fabricate(:remote_account)

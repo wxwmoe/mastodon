@@ -7,6 +7,14 @@ RSpec.describe 'Cat ears in account profiles' do
 
   let(:account) { user.account }
 
+  it 'advertises cat ears only in /api/v2/instance' do
+    get '/api/v2/instance'
+    expect(response.parsed_body.dig('configuration', 'accounts', 'wxw_is_cat')).to be(true)
+
+    get '/api/v1/instance'
+    expect(response.parsed_body.fetch('configuration').fetch('accounts')).not_to have_key('wxw_is_cat')
+  end
+
   it 'publishes profile toggles, preserves them across unrelated edits and accepts an explicit opt-out' do
     get '/api/v1/profile', headers: headers
     expect(response.parsed_body).to include('is_cat' => false)

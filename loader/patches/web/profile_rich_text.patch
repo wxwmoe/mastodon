@@ -2,26 +2,26 @@
 +++ b/app/javascript/mastodon/api_types/profile.ts
 @@ -7,2 +7,4 @@
    note: string;
-+  wxw_bio_format?: string;
-+  wxw_bio_formats?: string[];
++  content_type?: string;
++  wxw_note_mime_types?: string[];
    fields: ApiAccountFieldJSON[];
 @@ -31,2 +33,3 @@
      | 'header_description'
-+    | 'wxw_bio_format'
++    | 'content_type'
      | 'display_name'
 --- a/app/javascript/mastodon/reducers/slices/profile_edit.ts
 +++ b/app/javascript/mastodon/reducers/slices/profile_edit.ts
 @@ -163,2 +163,4 @@
    bio: result.note,
-+  wxwBioFormat: result.wxw_bio_format,
-+  wxwBioFormats: result.wxw_bio_formats,
++  contentType: result.content_type,
++  wxwNoteMimeTypes: result.wxw_note_mime_types,
    fields: hashObjectArray(result.fields),
 --- a/app/javascript/mastodon/features/account_edit/modals/bio_modal.tsx
 +++ b/app/javascript/mastodon/features/account_edit/modals/bio_modal.tsx
 @@ -7,2 +7,4 @@
  import type { TextAreaProps } from '@/mastodon/components/form_fields/text_area_field';
 +import { FormatSelect } from '@/mastodon/features/compose/components/wxw_format_select';
-+import { formatOptions } from '@/mastodon/features/compose/util/wxw_format';
++import { formatOptions, wxwContentType } from '@/mastodon/features/compose/util/wxw_format';
  import type { BaseConfirmationModalProps } from '@/mastodon/features/ui/components/confirmation_modals';
 @@ -23,2 +25,3 @@
    },
@@ -30,29 +30,31 @@
 @@ -33,3 +36,3 @@
  
 -  const { profile: { bio } = {}, isPending } = useAppSelector(
-+  const { profile: { bio, wxwBioFormat, wxwBioFormats } = {}, isPending } = useAppSelector(
++  const { profile: { bio, contentType, wxwNoteMimeTypes } = {}, isPending } = useAppSelector(
      (state) => state.profileEdit,
-@@ -37,2 +40,9 @@
+@@ -37,2 +40,11 @@
    const [newBio, setNewBio] = useState(bio ?? '');
-+  const initialFormat = useAppSelector((state) =>
-+    bio ? wxwBioFormat : state.compose.get('default_format'),
++  const initialType = useAppSelector((state) =>
++    bio ? contentType ?? 'text/plain' : wxwContentType(state.compose.get('default_format', 'plain') as string),
 +  );
-+  const options = formatOptions(intl, wxwBioFormats ?? ['plain']);
++  const options = formatOptions(intl).filter(({ value }) =>
++    (wxwNoteMimeTypes ?? ['text/plain']).includes(wxwContentType(value)),
++  );
 +  const [format, setFormat] = useState(
-+    () => options.find((option) => option.value === initialFormat)?.value ?? 'plain',
++    () => options.find((option) => wxwContentType(option.value) === initialType)?.value ?? 'plain',
 +  );
    const maxLength = useAppSelector(
-@@ -44,5 +54,7 @@
+@@ -44,5 +56,7 @@
      if (!isPending) {
 -      void dispatch(patchProfile({ note: newBio })).then(onClose);
-+      void dispatch(patchProfile({ note: newBio, wxw_bio_format: format })).then((action) => {
++      void dispatch(patchProfile({ note: newBio, content_type: wxwContentType(format) })).then((action) => {
 +        if (patchProfile.fulfilled.match(action)) onClose();
 +      });
      }
 -  }, [dispatch, isPending, newBio, onClose]);
 +  }, [dispatch, format, isPending, newBio, onClose]);
  
-@@ -63,2 +75,14 @@
+@@ -63,2 +77,14 @@
        disabled={!!maxLength && newBio.length > maxLength}
 +      leadingAction={
 +        <div className='compose-form__dropdowns wxw-profile-bio-format'>

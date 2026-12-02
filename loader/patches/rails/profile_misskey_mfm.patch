@@ -8,8 +8,8 @@
    def emojifiable_text
 -    [note, display_name, fields.map(&:name), fields.map(&:value)].join(' ')
 +    name_emojis = display_name.to_s.scan(CustomEmoji::DISPLAY_NAME_RE).map { |code,| ":#{code}:" }
-+    bio = wxw_bio_format == 'mfm' ? wxw_bio_formatter&.emoji_text : nil
-+    [bio || note, name_emojis, fields.map(&:name), fields.map(&:value)].join(' ')
++    note_emojis = wxw_content_type == Wxw::MisskeyMfm::MIME ? wxw_note_formatter&.emoji_text : nil
++    [note_emojis || note, name_emojis, fields.map(&:name), fields.map(&:value)].join(' ')
    end
 --- a/app/serializers/activitypub/actor_serializer.rb
 +++ b/app/serializers/activitypub/actor_serializer.rb
@@ -19,7 +19,7 @@
  
 @@ -30,2 +31,3 @@
  
-+  attribute :wxw_misskey_summary, key: :_misskey_summary, if: -> { object.local? && !object.unavailable? && object.wxw_bio_format == 'mfm' && object.note.present? }
++  attribute :wxw_misskey_summary, key: :_misskey_summary, if: -> { object.local? && !object.unavailable? && object.wxw_content_type == Wxw::MisskeyMfm::MIME && object.note.present? }
    attribute :moved_to, if: :moved?
 @@ -123,3 +125,3 @@
    def name
@@ -51,5 +51,5 @@
 @@ -250,3 +250,3 @@
      @account.display_name            = (@json['name'] || '')[0...(Account::DISPLAY_NAME_LENGTH_HARD_LIMIT)]
 -    @account.note                    = (@json['summary'] || '')[0...(Account::NOTE_LENGTH_HARD_LIMIT)]
-+    @account.wxw_import_mfm_bio(@json['summary'], @json['_misskey_summary'], only_key: @only_key)
++    @account.wxw_import_mfm_note(@json['summary'], @json['_misskey_summary'], only_key: @only_key)
      @account.locked                  = @json['manuallyApprovesFollowers'] || false

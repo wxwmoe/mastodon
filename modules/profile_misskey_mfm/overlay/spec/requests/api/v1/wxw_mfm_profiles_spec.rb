@@ -11,9 +11,9 @@ RSpec.describe 'Misskey profiles', :aggregate_failures do
 
   it 'keeps the editor source and federates an Actor and Update readable by both platforms' do
     %w(cat wave).each { |code| Fabricate(:custom_emoji, shortcode: code) }
-    patch '/api/v1/profile', params: { note: source, display_name: name, wxw_bio_format: 'mfm' }, headers: headers, as: :json
+    patch '/api/v1/profile', params: { note: source, display_name: name, content_type: 'text/x.misskeymarkdown' }, headers: headers, as: :json
     expect(response).to have_http_status(:success)
-    expect(response.parsed_body).to include('wxw_bio_format' => 'mfm', 'note' => source, 'display_name' => name, 'formatted_note' => include('wxw-mfm-spin'))
+    expect(response.parsed_body).to include('content_type' => 'text/x.misskeymarkdown', 'note' => source, 'display_name' => name, 'formatted_note' => include('wxw-mfm-spin'))
     get "/api/v1/accounts/#{user.account_id}"
     expect(response.parsed_body.fetch('emojis').pluck('shortcode')).to contain_exactly('cat', 'wave')
     get "/ap/users/#{user.account_id}", headers: { 'ACCEPT' => 'application/activity+json' }
@@ -33,7 +33,7 @@ RSpec.describe 'Misskey profiles', :aggregate_failures do
   end
 
   it 'rejects excessive nesting without changing the existing bio' do
-    patch '/api/v1/profile', params: { note: source, wxw_bio_format: 'mfm' }, headers: headers, as: :json
+    patch '/api/v1/profile', params: { note: source, content_type: 'text/x.misskeymarkdown' }, headers: headers, as: :json
     patch '/api/v1/profile', params: { note: ('$[spin ' * 25) + 'hi' + (']' * 25) }, headers: headers, as: :json
     expect(response).to have_http_status(422)
     expect(user.account.reload.note).to eq(source)
@@ -50,13 +50,13 @@ RSpec.describe 'Misskey profiles', :aggregate_failures do
     actor['tag'] = [{ 'type' => 'Emoji', 'id' => 'https://peer.example/emojis/cat', 'name' => ':cat:', 'icon' => { 'type' => 'Image', 'url' => icon } }]
     account = ActivityPub::ProcessAccountService.new.call(actor)
     expect(account.reload.note).to eq(actor['summary'])
-    expect(account.wxw_bio['source']).to eq(source)
+    expect(account.wxw_note_settings['source']).to eq(source)
     get "/api/v1/accounts/#{account.id}"
     expect(response.parsed_body).to include('note' => include('wxw-mfm-spin'), 'display_name' => name)
     expect(response.parsed_body.fetch('emojis').pluck('shortcode')).to eq(['cat'])
 
     ActivityPub::ProcessAccountService.new.call(actor.except('_misskey_summary', 'summary'), account: account, only_key: true)
-    expect(account.reload.wxw_bio['source']).to eq(source)
+    expect(account.reload.wxw_note_settings['source']).to eq(source)
     expect(account.note).to eq(actor['summary'])
     # A normal Actor refresh can replace the HTML while profile MFM is disabled.
     account.update_column(:note, '<p>New summary</p>')
@@ -66,7 +66,7 @@ RSpec.describe 'Misskey profiles', :aggregate_failures do
       ActivityPub::ProcessAccountService.new.call(actor, account: account)
       update = actor.except('_misskey_summary').merge(attrs)
       ActivityPub::Activity::Update.new({ 'type' => 'Update', 'actor' => uri, 'object' => update }, account).perform
-      expect(account.reload.wxw_bio).to be_nil
+      expect(account.reload.wxw_note_settings).to be_nil
       get "/api/v1/accounts/#{account.id}"
       expect(response.parsed_body.fetch('note')).to eq('<p>HTML fallback</p>')
     end

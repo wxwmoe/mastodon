@@ -4,37 +4,34 @@ module Wxw::MfmProfile
   extend ActiveSupport::Concern
 
   included do
-    validate :validate_mfm_bio, if: -> { local? && wxw_bio_format == 'mfm' && (will_save_change_to_note? || will_save_change_to_wxw_bio?) }
+    self.wxw_note_formats = Wxw::PostFormat::CONTENT_TYPES.slice('plain', 'mfm', 'markdown', 'html').freeze
+    validate :validate_mfm_note, if: -> { local? && wxw_content_type == Wxw::MisskeyMfm::MIME && (will_save_change_to_note? || will_save_change_to_wxw_note_settings?) }
   end
 
-  def wxw_bio_formats
-    super.insert(1, 'mfm')
-  end
-
-  def wxw_import_mfm_bio(summary, source, only_key:)
+  def wxw_import_mfm_note(summary, source, only_key:)
     # A key refresh may omit both parts of an existing MFM biography.
-    return if only_key && wxw_bio_format == 'mfm'
+    return if only_key && wxw_content_type == Wxw::MisskeyMfm::MIME
 
     self.note = (summary || '')[0...Account::NOTE_LENGTH_HARD_LIMIT]
     return if only_key
 
-    bio = if source.is_a?(String) && source.valid_encoding? && source.bytesize <= Account::NOTE_LENGTH_HARD_LIMIT && source.present? && wxw_bio_nodes(source)
-            { 'format' => 'mfm', 'source' => source, 'summary_digest' => Digest::SHA256.hexdigest(note.to_s) }
-          end
-    self.wxw_bio = bio
+    self.wxw_note_settings =
+      if source.is_a?(String) && source.valid_encoding? && source.bytesize <= Account::NOTE_LENGTH_HARD_LIMIT && source.present? && wxw_note_nodes(source)
+        { 'format' => 'mfm', 'source' => source, 'summary_digest' => Digest::SHA256.hexdigest(note.to_s) }
+      end
   end
 
-  def wxw_bio_formatter(federation: false)
-    return super unless wxw_bio_format == 'mfm'
+  def wxw_note_formatter(federation: false)
+    return super unless wxw_content_type == Wxw::MisskeyMfm::MIME
 
     source = if local?
                note
-             elsif wxw_bio['summary_digest'] == Digest::SHA256.hexdigest(note.to_s)
-               wxw_bio['source']
+             elsif wxw_note_settings['summary_digest'] == Digest::SHA256.hexdigest(note.to_s)
+               wxw_note_settings['source']
              end
     return if source.blank?
 
-    nodes = wxw_bio_nodes(source)
+    nodes = wxw_note_nodes(source)
     Wxw::MisskeyMfm::Formatter.new(source, nodes: nodes, domain: domain, enhanced: !federation, federation: federation) if nodes
   end
 
@@ -57,17 +54,17 @@ module Wxw::MfmProfile
 
   private
 
-  def wxw_bio_nodes(source)
-    return @wxw_bio_nodes if @wxw_parsed_bio == source
+  def wxw_note_nodes(source)
+    return @wxw_note_nodes if @wxw_parsed_note == source
 
-    @wxw_bio_nodes = Wxw::MisskeyMfm::Parser.new(source).parse
-    @wxw_parsed_bio = source.dup.freeze
-    @wxw_bio_nodes
+    @wxw_note_nodes = Wxw::MisskeyMfm::Parser.new(source).parse
+    @wxw_parsed_note = source.dup.freeze
+    @wxw_note_nodes
   rescue Wxw::MisskeyMfm::Parser::Limit
     nil
   end
 
-  def validate_mfm_bio
-    errors.add(:note, :wxw_mfm_complexity) if note.present? && !wxw_bio_nodes(note)
+  def validate_mfm_note
+    errors.add(:note, :wxw_mfm_complexity) if note.present? && !wxw_note_nodes(note)
   end
 end

@@ -1,3 +1,10 @@
+--- a/app/serializers/rest/instance_serializer.rb
++++ b/app/serializers/rest/instance_serializer.rb
+@@ -89,3 +89,4 @@
++        wxw_remote_visibility: true,
+       },
+ 
+       media_attachments: {
 --- a/app/controllers/activitypub/base_controller.rb
 +++ b/app/controllers/activitypub/base_controller.rb
 @@ -2,6 +2,7 @@

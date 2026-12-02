@@ -1,3 +1,10 @@
+--- a/app/serializers/rest/instance_serializer.rb
++++ b/app/serializers/rest/instance_serializer.rb
+@@ -89,3 +89,4 @@
++        wxw_reaction: true,
+       },
+ 
+       media_attachments: {
 --- a/app/controllers/api/v1/statuses/favourites_controller.rb
 +++ b/app/controllers/api/v1/statuses/favourites_controller.rb
 @@ -15,16 +15,14 @@

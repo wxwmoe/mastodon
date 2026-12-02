@@ -7,6 +7,16 @@ RSpec.describe 'Other server visibility' do
   let(:remote_account) { Fabricate(:account, domain: 'example.com') }
   let(:status) { Fabricate(:status, account: account, visibility: :public, wxw_remote_visibility: :private) }
 
+  it 'advertises remote visibility only in /api/v2/instance' do
+    get '/api/v2/instance'
+    statuses = response.parsed_body.fetch('configuration').fetch('statuses')
+    expect(statuses.fetch('wxw_remote_visibility')).to be(true)
+    expect(statuses.keys).to end_with(*statuses.keys.grep(/\Awxw_/))
+
+    get '/api/v1/instance'
+    expect(response.parsed_body.fetch('configuration').fetch('statuses')).not_to have_key('wxw_remote_visibility')
+  end
+
   it 'keeps the public local page while denying anonymous ActivityPub fetches' do
     get short_account_status_path(account_username: account.username, id: status.id, format: :html)
     expect(response).to have_http_status(:success)

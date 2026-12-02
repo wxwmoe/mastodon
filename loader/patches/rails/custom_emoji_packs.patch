@@ -1,3 +1,10 @@
+--- a/app/serializers/rest/instance_serializer.rb
++++ b/app/serializers/rest/instance_serializer.rb
+@@ -83,3 +83,4 @@
++        wxw_emoji_packs: true,
+       },
+ 
+       statuses: {
 --- a/config/navigation.rb
 +++ b/config/navigation.rb
 @@ -19,6 +19,7 @@
