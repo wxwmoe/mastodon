@@ -22,12 +22,14 @@
   .navigation-panel__list-panel__header {
     .column-link {
       order: 1;
+      min-inline-size: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
 
     .icon-button {
       order: 2;
-      position: absolute;
-      right: 0;
+      flex: none;
     }
   }
 }

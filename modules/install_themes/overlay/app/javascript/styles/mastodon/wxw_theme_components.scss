@@ -45,6 +45,11 @@ html.has-modal > body.layout-multiple-columns {
   overflow: hidden;
 }
 
+.media-gallery--layout-1:not(.compose-form__uploads) {
+  // MediaGallery sets the attachment's aspect ratio inline.
+  aspect-ratio: 3 / 2 !important;
+}
+
 .zoomable-image > :is(img, .zoomable-image__preview) {
   border-radius: 0;
   outline: none;
