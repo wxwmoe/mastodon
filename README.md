@@ -12,6 +12,7 @@ Mastodon patches used on wxw.moe.
 | 模块 | 作用 | 依赖 |
 | --- | --- | --- |
 | [replace_icons](modules/replace_icons/module.conf) | 定制实例图标与 Logo 素材 | — |
+| [instance_languages](modules/instance_languages/module.conf) | 在实例信息中声明站点语言 | [模块说明](modules/instance_languages/README.md) |
 | [status_limit](modules/status_limit/module.conf) | 嘟文上限：500 → 20,000 字符 | — |
 | [status_text_entities](modules/status_text_entities/module.conf) | 优化纯文本显示、字数校验和提及回写，保留 3 秒正则超时与分项兜底 | — |
 | [status_reply_autosuggest](modules/status_reply_autosuggest/module.conf) | 停用编辑框空格后的提及、标签联想 | — |

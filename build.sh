@@ -14,6 +14,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 source ./loader/loader.sh
 APPLY << WXW.MOE_MASTODON_PATCHES
 replace_icons                                     # 替换图标文件
+instance_languages                                # 配置实例语言
 status_limit                                      # 修改字数上限
 status_text_entities                              # 优化实体识别
 status_reply_autosuggest                          # 调整回复建议
