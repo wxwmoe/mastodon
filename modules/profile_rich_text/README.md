@@ -20,8 +20,12 @@ WebSocket 沿用原版账号对象。解码时间线 `update`、`status.update` 
 {"stream":["user"],"event":"update","payload":"{\"id\":\"123\",\"account\":{\"id\":\"42\",\"note\":\"<p><strong>你好</strong></p>\"}}"}
 ```
 
+本站通过 ActivityPub 的 `summary` 发布 HTML 简介。Markdown 简介采用与嘟文相同的转换规则，遇到标题、列表等需要适配 Misskey 的排版时，在 `_misskey_summary` 中附上转换后的 MFM。
+
 ## Misskey MFM
 
 同时选择 `profile_misskey_mfm` 和 `status_misskey_mfm` 后，简介选项依次为纯文本、Misskey MFM、Markdown 和 HTML，对应 `text/plain`、`text/x.misskeymarkdown`、`text/markdown`、`text/html`。
 
-本站通过 ActivityPub 的 `summary` 发布兼容 HTML，通过 `_misskey_summary` 发布 MFM 简介原文。外站账号在收录或刷新时同步原文，缺少可用原文时使用对方的 HTML 简介。昵称支持 `:cat::cat:` 连写，联邦发送时会在已识别的表情两边加入零宽空格，编辑器保留输入的昵称。
+MFM 简介在 `_misskey_summary` 中保留作者原文。外站账号在收录或刷新时同步原文，缺少可用原文时使用对方的 HTML 简介。昵称支持 `:cat::cat:` 连写。联邦发送时，已识别的表情与相邻的非空白字符之间补一个零宽空格。昵称首尾和已有分隔符处无需补，两个相邻表情共用一个。编辑器保留输入的昵称。
+
+保存本站昵称时，实际补在表情前后的零宽空格也计入昵称上限。超出时，保存接口会提示联邦昵称的实际长度和上限。

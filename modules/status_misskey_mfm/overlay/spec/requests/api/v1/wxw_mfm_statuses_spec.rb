@@ -53,7 +53,9 @@ RSpec.describe 'MFM posts and incoming activities', :aggregate_failures do
     expect(Nokogiri::HTML5.fragment(response.parsed_body[:content]).text).to eq source
     expect(response.parsed_body[:emojis].pluck(:shortcode)).to match_array(codes.uniq.map { |code| code.delete(':') })
     object = serialized_record_json(Status.find(status.id), serializer, adapter: ActivityPub::Adapter).fetch('object')
-    expect(Nokogiri::HTML5.fragment(object.fetch('content')).text).to eq codes.map { |code| "\u200B#{code}\u200B" }.join
+    wire = Nokogiri::HTML5.fragment(object.fetch('content')).text
+    expect(wire).to eq codes.join("\u200B")
+    expect(wire.scan(CustomEmoji::SCAN_RE).flatten).to eq(codes.map { |code| code.delete(':') })
     expect(object.dig('contentMap', 'en')).to eq object['content']
     expect(object.fetch('tag').select { |tag| tag['type'] == 'Emoji' }.pluck('name')).to match_array(codes.uniq)
     expect(object['source']).to eq('content' => source, 'mediaType' => mime)

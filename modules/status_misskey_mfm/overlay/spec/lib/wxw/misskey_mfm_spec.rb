@@ -49,14 +49,38 @@ RSpec.describe Wxw::MisskeyMfm do
     expect(formatter.to_s).to include('<strong', 'https://two.test/a_(b)')
   end
 
-  it 'delimits only parsed custom emoji in federated HTML' do
-    source = '猫:cat::fox:🍮 $[spin :cat:] <plain>:literal:</plain> `:code:` https://example.org/:path:'
-    formatter = mfm(source, enhanced: false, federation: true)
+  it 'delimits recognized emoji in federated HTML and preserves literal text and link destinations' do
+    source = '猫:cat::fox:🍮 $[spin :cat:] <plain>x:cat:y</plain> `x:cat:y` https://example.org/:cat: x:missing:y'
+    emojis = %w(cat fox).map { |code| Fabricate.build(:custom_emoji, shortcode: code) }
+    formatter = mfm(source, enhanced: false, federation: true, federated_emojis: emojis)
     html = Nokogiri::HTML5.fragment(formatter.to_s)
-    expect(html.text).to eq "猫\u200B:cat:\u200B\u200B:fox:\u200B🍮 \u200B:cat:\u200B :literal: :code: https://example.org/:path:"
-    expect(html.at_css('a')['href']).to eq 'https://example.org/:path:'
+    expect(html.text).to eq "猫\u200B:cat:\u200B:fox:\u200B🍮 :cat: x:cat:y x:cat:y https://example.org/:cat: x:missing:y"
+    expect(html.at_css('a')['href']).to eq 'https://example.org/:cat:'
     expect(formatter.plain_text).to_not include("\u200B")
     expect(mfm(source, enhanced: false).to_s).to_not include("\u200B")
+  end
+
+  it 'spaces emoji across inline markup, preserving line breaks, block boundaries and existing separators', :aggregate_failures do
+    emojis = [Fabricate.build(:custom_emoji, shortcode: 'cat')]
+    options = { enhanced: false, federation: true, federated_emojis: emojis }
+    zws = "\u200B"
+    {
+      ':cat:' => ':cat:',
+      '猫:cat:' => "猫#{zws}:cat:",
+      ':cat::cat:' => ":cat:#{zws}:cat:",
+      '猫:cat::cat:' => "猫#{zws}:cat:#{zws}:cat:",
+      '猫**:cat:**[:cat:](https://example.org)猫' => "猫#{zws}:cat:#{zws}:cat:#{zws}猫",
+      "猫　:cat:\t猫" => "猫　:cat:\t猫",
+      ":cat:#{zws}**:cat:**" => ":cat:#{zws}:cat:",
+    }.each do |source, wire|
+      html = Nokogiri::HTML5.fragment(mfm(source, **options).to_s)
+      expect(html.text).to eq(wire)
+      expect(html.text.scan(CustomEmoji::SCAN_RE).flatten).to eq(source.scan(':cat:').map { 'cat' })
+    end
+
+    html = mfm("**:cat:**\n:cat:\n> :cat:\n:cat:", **options).to_s
+    expect(html).to include('<strong>:cat:</strong><br>:cat:', '<blockquote>:cat:</blockquote>:cat:')
+    expect(html).to_not include(zws, "\0")
   end
 
   it 'preserves query parameters and fragments in bare and labelled links' do

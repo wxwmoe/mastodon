@@ -77,6 +77,33 @@ RSpec.describe 'Rich text profiles', :aggregate_failures do
     expect(response.parsed_body).not_to have_key('_misskey_summary')
   end
 
+  it 'adds an MFM equivalent for Markdown headings and lists in the actor and profile updates' do
+    source = "## About\n\n1. Cats\n2. Code"
+    patch '/api/v1/profile', params: { note: source, content_type: 'text/markdown' }, headers: headers, as: :json
+    expect(response.parsed_body.fetch('note')).to eq(source)
+
+    get "/ap/users/#{account.id}", headers: { 'ACCEPT' => 'application/activity+json' }
+    actor = response.parsed_body
+    html = Nokogiri::HTML5.fragment(actor.fetch('summary'))
+    expect(html.at_css('h2').text).to eq('About')
+    expect(html.css('li').map(&:text)).to eq(%w(Cats Code))
+    expect(actor.fetch('_misskey_summary')).to include('$[x2 <b><plain>About</plain></b>]', '1. <plain>Cats</plain>', '2. <plain>Code</plain>')
+    expect(actor.fetch('@context').grep(Hash).last).to include('_misskey_summary' => 'https://misskey-hub.net/ns#_misskey_summary')
+
+    update = serialized_record_json(account.reload, ActivityPub::UpdateActorSerializer, adapter: ActivityPub::Adapter)
+    expect(update.fetch('object')).to include(actor.slice('summary', '_misskey_summary'))
+  end
+
+  %w(text/plain text/html).each do |format|
+    it "federates a #{format} bio using the standard summary" do
+      patch '/api/v1/profile', params: { note: '<h2>About</h2>', content_type: format }, headers: headers, as: :json
+      expect(response).to have_http_status(:success)
+      get "/ap/users/#{account.id}", headers: { 'ACCEPT' => 'application/activity+json' }
+      expect(response.parsed_body.fetch('summary')).to include('About')
+      expect(response.parsed_body).to_not have_key('_misskey_summary')
+    end
+  end
+
   it 'sanitizes HTML, keeps other settings and switches back to plain text' do
     Wxw::AccountSetting.write_key(account.id, 'other', true)
     source = '<b title="greeting">hello</b><script>unsafe()</script>'

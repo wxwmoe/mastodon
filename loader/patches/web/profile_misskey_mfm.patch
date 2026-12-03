@@ -9,3 +9,12 @@
 +            {...htmlHandlers}
 +          />
          </AccountEditSection>
+--- a/app/javascript/mastodon/features/account_edit/modals/name_modal.tsx
++++ b/app/javascript/mastodon/features/account_edit/modals/name_modal.tsx
+@@ -43,3 +43,5 @@ export const NameModal: FC<BaseConfirmationModalProps> = ({ onClose }) => {
+     if (!isPending) {
+-      void dispatch(patchProfile({ display_name: newName })).then(onClose);
++      void dispatch(patchProfile({ display_name: newName })).then((action) => {
++        if (patchProfile.fulfilled.match(action)) onClose();
++      });
+     }

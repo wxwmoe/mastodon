@@ -26,11 +26,21 @@
    end
 --- a/app/serializers/activitypub/actor_serializer.rb
 +++ b/app/serializers/activitypub/actor_serializer.rb
-@@ -127,3 +127,3 @@
+@@ -5,2 +5,3 @@
+   include FormattingHelper
++  include Wxw::RichTextActorSerializer
+ 
+@@ -127,3 +128,3 @@
    def summary
 -    object.unavailable? ? '' : account_bio_format(object)
-+    object.unavailable? ? '' : account_bio_format(object, federation: true)
++    @wxw_summary ||= object.unavailable? ? '' : account_bio_format(object, federation: true)
    end
+--- a/app/helpers/context_helper.rb
++++ b/app/helpers/context_helper.rb
+@@ -19,2 +19,3 @@
+     property_value: { 'schema' => 'http://schema.org#', 'PropertyValue' => 'schema:PropertyValue', 'value' => 'schema:value' },
++    misskey_summary: { '_misskey_summary' => 'https://misskey-hub.net/ns#_misskey_summary' },
+     atom_uri: { 'ostatus' => 'http://ostatus.org#', 'atomUri' => 'ostatus:atomUri' },
 --- a/app/controllers/api/v1/profiles_controller.rb
 +++ b/app/controllers/api/v1/profiles_controller.rb
 @@ -3,2 +3,4 @@

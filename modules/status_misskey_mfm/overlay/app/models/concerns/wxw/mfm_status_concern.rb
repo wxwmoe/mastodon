@@ -15,6 +15,7 @@ module Wxw::MfmStatusConcern
       @wxw_parsed_source = text.dup.freeze
     end
     owner = is_a?(StatusEdit) ? status.account : account
+    options = options.merge(federated_emojis: emojis) if options[:federation]
     Wxw::MisskeyMfm::Formatter.new(text, options.merge(nodes: @wxw_mfm_nodes, domain: owner&.domain))
   rescue Wxw::MisskeyMfm::Parser::Limit
     nil

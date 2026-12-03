@@ -1,0 +1,20 @@
+en:
+  errors:
+    messages:
+      wxw_federated_display_name_too_long: is %{length} characters including custom emoji separators (maximum %{limit})
+ja:
+  errors:
+    messages:
+      wxw_federated_display_name_too_long: はカスタム絵文字の区切り文字を含めると %{length} 文字になります（上限 %{limit} 文字）
+zh-CN:
+  errors:
+    messages:
+      wxw_federated_display_name_too_long: 加上自定义表情的分隔符后共 %{length} 个字符，上限为 %{limit} 个
+zh-HK:
+  errors:
+    messages:
+      wxw_federated_display_name_too_long: 計入自訂表情的分隔符號後共 %{length} 個字元，上限為 %{limit} 個
+zh-TW:
+  errors:
+    messages:
+      wxw_federated_display_name_too_long: 計入自訂表情的分隔符號後共 %{length} 個字元，上限為 %{limit} 個

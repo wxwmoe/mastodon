@@ -13,32 +13,18 @@
    end
 --- a/app/serializers/activitypub/actor_serializer.rb
 +++ b/app/serializers/activitypub/actor_serializer.rb
-@@ -7,2 +7,3 @@
-   context :security, :webfinger
-+  context_extensions :misskey_summary
- 
-@@ -30,2 +31,3 @@
- 
-+  attribute :wxw_misskey_summary, key: :_misskey_summary, if: -> { object.local? && !object.unavailable? && object.wxw_content_type == Wxw::MisskeyMfm::MIME && object.note.present? }
-   attribute :moved_to, if: :moved?
-@@ -123,3 +125,3 @@
+@@ -123,3 +123,3 @@
    def name
 -    object.unavailable? ? object.username : (object.display_name.presence || object.username)
 +    object.unavailable? ? object.username : (object.wxw_federated_display_name.presence || object.username)
    end
-@@ -136,2 +138,6 @@
+@@ -136,2 +136,6 @@
      ImageWithDescription.new(object.header, object.header_description)
 +  end
 +
 +  def wxw_misskey_summary
-+    object.note
++    object.wxw_content_type == Wxw::MisskeyMfm::MIME ? object.note : super
    end
---- a/app/helpers/context_helper.rb
-+++ b/app/helpers/context_helper.rb
-@@ -19,2 +19,3 @@
-     property_value: { 'schema' => 'http://schema.org#', 'PropertyValue' => 'schema:PropertyValue', 'value' => 'schema:value' },
-+    misskey_summary: { '_misskey_summary' => 'https://misskey-hub.net/ns#_misskey_summary' },
-     atom_uri: { 'ostatus' => 'http://ostatus.org#', 'atomUri' => 'ostatus:atomUri' },
 --- a/app/helpers/accounts_helper.rb
 +++ b/app/helpers/accounts_helper.rb
 @@ -7,3 +7,3 @@

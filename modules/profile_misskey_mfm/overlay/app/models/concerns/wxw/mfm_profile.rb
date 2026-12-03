@@ -6,6 +6,7 @@ module Wxw::MfmProfile
   included do
     self.wxw_note_formats = Wxw::PostFormat::CONTENT_TYPES.slice('plain', 'mfm', 'markdown', 'html').freeze
     validate :validate_mfm_note, if: -> { local? && wxw_content_type == Wxw::MisskeyMfm::MIME && (will_save_change_to_note? || will_save_change_to_wxw_note_settings?) }
+    validate :validate_federated_display_name, if: -> { local? && will_save_change_to_display_name? }
   end
 
   def wxw_import_mfm_note(summary, source, only_key:)
@@ -32,24 +33,19 @@ module Wxw::MfmProfile
     return if source.blank?
 
     nodes = wxw_note_nodes(source)
-    Wxw::MisskeyMfm::Formatter.new(source, nodes: nodes, domain: domain, enhanced: !federation, federation: federation) if nodes
+    return unless nodes
+
+    Wxw::MisskeyMfm::Formatter.new(
+      source,
+      nodes: nodes, domain: domain, enhanced: !federation, federation: federation,
+      federated_emojis: (emojis if federation)
+    )
   end
 
   def wxw_federated_display_name
     return display_name unless display_name.to_s.include?(':')
 
-    codes = emojis.map(&:shortcode).to_set
-    previous_end = nil
-    display_name.gsub(CustomEmoji::DISPLAY_NAME_RE) do |match|
-      token = Regexp.last_match
-      next match unless codes.include?(token[1])
-
-      start = token.begin(0)
-      prefix = "\u200B" unless start == previous_end || (start.positive? && display_name[start - 1] == "\u200B")
-      previous_end = token.end(0)
-      suffix = "\u200B" unless display_name[previous_end] == "\u200B"
-      "#{prefix}#{match}#{suffix}"
-    end
+    Wxw::MisskeyMfm::EmojiSpacing.in_name(display_name, emojis)
   end
 
   private
@@ -66,5 +62,16 @@ module Wxw::MfmProfile
 
   def validate_mfm_note
     errors.add(:note, :wxw_mfm_complexity) if note.present? && !wxw_note_nodes(note)
+  end
+
+  def validate_federated_display_name
+    # Account#emojis may still contain the previous name's shortcodes.
+    @emojis = nil
+    name = display_name.to_s
+    limit = Account::DISPLAY_NAME_LENGTH_LIMIT
+    return if name.length > limit || name.length + name.count(':') <= limit
+
+    length = wxw_federated_display_name.length
+    errors.add(:display_name, :wxw_federated_display_name_too_long, length: length, limit: limit) if length > limit
   end
 end

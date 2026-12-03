@@ -22,6 +22,7 @@ class Wxw::MisskeyMfm::Formatter < TextFormatter
 
   def to_s
     body = render(@nodes)
+    body = Wxw::MisskeyMfm::EmojiSpacing.in_html(body) if options[:federation]
     body = wrap('div', body, marker('root')) if options[:enhanced]
     html = add_quote_fallback(body)
     html = Sanitize.fragment(html, Sanitize::Config::MASTODON_STRICT) unless options[:enhanced]
@@ -72,6 +73,13 @@ class Wxw::MisskeyMfm::Formatter < TextFormatter
   end
 
   private
+
+  def federated_shortcodes
+    @federated_shortcodes ||= begin
+      emojis = options[:federated_emojis] || CustomEmoji.from_text(emoji_text, options[:domain])
+      emojis.to_set { |emoji| ":#{emoji.shortcode}:" }
+    end
+  end
 
   def leaves
     @leaves ||= begin
@@ -147,7 +155,7 @@ class Wxw::MisskeyMfm::Formatter < TextFormatter
       shortcode = line_text(node.value)
       return options[:emoji_images].fetch(node.value, shortcode) if entities && options[:emoji_images]
 
-      entities && options[:federation] ? "\u200B#{shortcode}\u200B" : shortcode
+      entities && options[:federation] && federated_shortcodes.include?(node.value) ? "\0#{shortcode}" : shortcode
     when :plain then wrap('span', line_text(node.value), marker('plain'))
     when :code, :math_inline then wrap('code', ERB::Util.h(node.value))
     when :math_block
