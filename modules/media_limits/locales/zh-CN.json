@@ -1,4 +1,11 @@
 {
+  "account_edit.upload_modal.choose_profile_image": "{location, select, avatar {选择头像} other {选择横幅}}",
+  "account_edit.upload_modal.crop_hint": "{location, select, avatar {移动或缩放可调整方形选区，默认居中。} other {移动或缩放可裁剪。直接点下一步会保留整张图片。}}",
+  "account_edit.upload_modal.gif_pixel_limit": "GIF 超过 {limit, number} 像素上限。",
+  "account_edit.upload_modal.pixel_limit": "原图超过 {limit, number} 像素上限。",
+  "account_edit.upload_modal.processed_size_limit": "处理后的图片超过了 {limit, number} MiB 上限。",
+  "account_edit.upload_modal.profile_limits": "支持 JPG、PNG、GIF 和 WebP，最大 {size, number} MiB。{br}{location, select, avatar {默认居中裁成方形，最大 800 × 800 像素，小图不放大。} other {推荐使用 3:1 的图片，静态横幅可保留至 3000 × 1000 像素。}}",
+  "account_edit.upload_modal.size_limit": "原图文件超过了 {limit, number} MiB 上限。",
   "media_gallery.audio": "音频",
   "media_gallery.show_more": "查看其余 {count} 个附件",
   "upload_form.federation_limit": "其他服务器可能只显示前 4 个附件。"

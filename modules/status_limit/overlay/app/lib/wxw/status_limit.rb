@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
 module Wxw::StatusLimit
-  MAXIMUM = 20_000
+  MAX_CHARS = 20_000
+  MAX_POLL_OPTIONS = 16
 end

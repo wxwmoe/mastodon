@@ -1,4 +1,11 @@
 {
+  "account_edit.upload_modal.choose_profile_image": "{location, select, avatar {Choose an avatar} other {Choose a cover photo}}",
+  "account_edit.upload_modal.crop_hint": "{location, select, avatar {Move or zoom to adjust the square crop. The frame is centered by default.} other {Move or zoom to crop. Choose Next without changing the frame to keep the whole image.}}",
+  "account_edit.upload_modal.gif_pixel_limit": "The GIF exceeds the limit of {limit, number} pixels.",
+  "account_edit.upload_modal.pixel_limit": "The original image exceeds the limit of {limit, number} pixels.",
+  "account_edit.upload_modal.processed_size_limit": "The processed image exceeds the {limit, number} MiB limit.",
+  "account_edit.upload_modal.profile_limits": "JPG, PNG, GIF or WebP, up to {size, number} MiB.{br}{location, select, avatar {Avatars are cropped to a centered square by default, up to 800 × 800 px. Smaller images are never enlarged.} other {A 3:1 image is recommended. Static cover photos at this ratio can be up to 3000 × 1000 px.}}",
+  "account_edit.upload_modal.size_limit": "The original file exceeds the {limit, number} MiB limit.",
   "media_gallery.audio": "Audio",
   "media_gallery.show_more": "Show {count} more attachments",
   "upload_form.federation_limit": "Other servers may only show the first 4 attachments."

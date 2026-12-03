@@ -15,11 +15,11 @@ source ./loader/loader.sh
 APPLY << WXW.MOE_MASTODON_PATCHES
 replace_icons                                     # 替换图标文件
 instance_languages                                # 配置实例语言
-status_limit                                      # 修改字数上限
+status_limit                                      # 修改嘟文上限
 status_text_entities                              # 优化实体识别
 status_reply_autosuggest                          # 调整回复建议
-status_poll_limit                                 # 修改投票上限
-media_limits                                      # 修改媒体上限
+profile_limits                                    # 扩展资料上限
+media_limits                                      # 提升媒体上限
 media_cache_storage                               # 外站独立缓存
 install_themes                                    # 安装站点主题
 account_settings                                  # 安装账号扩展

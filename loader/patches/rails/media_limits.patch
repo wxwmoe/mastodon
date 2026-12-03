@@ -11,26 +11,48 @@
      end
 --- a/app/models/concerns/account/avatar.rb
 +++ b/app/models/concerns/account/avatar.rb
-@@ -23,8 +23,8 @@ module Account::Avatar
+@@ -6,7 +6,7 @@ module Account::Avatar
+   MAX_DESCRIPTION_LENGTH = 150
+   AVATAR_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'].freeze
+   AVATAR_LIMIT = 8.megabytes
+-  AVATAR_DIMENSIONS = [400, 400].freeze
++  AVATAR_DIMENSIONS = [800, 800].freeze
+   AVATAR_GEOMETRY = [AVATAR_DIMENSIONS.first, AVATAR_DIMENSIONS.last].join('x')
+ 
+   class_methods do
+@@ -23,8 +23,10 @@ module Account::Avatar
++    attr_accessor :wxw_profile_image_crops
++
      # Avatar upload
-     has_attached_file :avatar, styles: ->(f) { avatar_styles(f) }, convert_options: { all: '+profile "!icc,*" +set date:modify +set date:create +set date:timestamp' }, processors: [:lazy_thumbnail]
+-    has_attached_file :avatar, styles: ->(f) { avatar_styles(f) }, convert_options: { all: '+profile "!icc,*" +set date:modify +set date:create +set date:timestamp' }, processors: [:lazy_thumbnail]
++    has_attached_file :avatar, styles: ->(f) { avatar_styles(f) }, convert_options: { all: '+profile "!icc,*" +set date:modify +set date:create +set date:timestamp' }, processors: [:wxw_profile_thumbnail]
      validates_attachment_content_type :avatar, content_type: AVATAR_IMAGE_MIME_TYPES
 -    validates_attachment_size :avatar, less_than: AVATAR_LIMIT
 -    remotable_attachment :avatar, AVATAR_LIMIT, suppress_errors: false
-+    validates_attachment_size :avatar, less_than: ->(account) { Wxw::MediaLimits.account_image_size(account, AVATAR_LIMIT) }
++    validates_attachment_size :avatar, less_than_or_equal_to: ->(account) { Wxw::MediaLimits.account_image_size(account, AVATAR_LIMIT) }
 +    remotable_attachment :avatar, Wxw::MediaLimits::REMOTE_ACCOUNT_IMAGE_SIZE, suppress_errors: false
  
      validates :avatar_description, length: { maximum: MAX_DESCRIPTION_LENGTH }, if: -> { local? && will_save_change_to_avatar_description? }
    end
 --- a/app/models/concerns/account/header.rb
 +++ b/app/models/concerns/account/header.rb
+@@ -6,7 +6,7 @@ module Account::Header
+   MAX_DESCRIPTION_LENGTH = 150
+   HEADER_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'].freeze
+   HEADER_LIMIT = 8.megabytes
+-  HEADER_DIMENSIONS = [1500, 500].freeze
++  HEADER_DIMENSIONS = [3000, 1000].freeze
+   HEADER_MAX_PIXELS = HEADER_DIMENSIONS.first * HEADER_DIMENSIONS.last
+ 
+   class_methods do
 @@ -23,8 +23,8 @@ module Account::Header
      # Header upload
-     has_attached_file :header, styles: ->(f) { header_styles(f) }, convert_options: { all: '+profile "!icc,*" +set date:modify +set date:create +set date:timestamp' }, processors: [:lazy_thumbnail]
+-    has_attached_file :header, styles: ->(f) { header_styles(f) }, convert_options: { all: '+profile "!icc,*" +set date:modify +set date:create +set date:timestamp' }, processors: [:lazy_thumbnail]
++    has_attached_file :header, styles: ->(f) { header_styles(f) }, convert_options: { all: '+profile "!icc,*" +set date:modify +set date:create +set date:timestamp' }, processors: [:wxw_profile_thumbnail]
      validates_attachment_content_type :header, content_type: HEADER_IMAGE_MIME_TYPES
 -    validates_attachment_size :header, less_than: HEADER_LIMIT
 -    remotable_attachment :header, HEADER_LIMIT, suppress_errors: false
-+    validates_attachment_size :header, less_than: ->(account) { Wxw::MediaLimits.account_image_size(account, HEADER_LIMIT) }
++    validates_attachment_size :header, less_than_or_equal_to: ->(account) { Wxw::MediaLimits.account_image_size(account, HEADER_LIMIT) }
 +    remotable_attachment :header, Wxw::MediaLimits::REMOTE_ACCOUNT_IMAGE_SIZE, suppress_errors: false
  
      validates :header_description, length: { maximum: MAX_DESCRIPTION_LENGTH }, if: -> { local? && will_save_change_to_header_description? }
@@ -86,3 +108,60 @@
        file_geometry_parser: FastGeometryParser,
      }.freeze,
  
+--- a/app/models/account.rb
++++ b/app/models/account.rb
+@@ -564,4 +564,11 @@
+   end
+ 
++  def check_image_dimension(attachment)
++    super
++  rescue Mastodon::DimensionsValidationError => e
++    errors.add(attachment.name, e.message)
++    raise
++  end
++
+   def normalize_domain
+     return if local?
+--- a/app/controllers/api/v1/profiles_controller.rb
++++ b/app/controllers/api/v1/profiles_controller.rb
+@@ -14,2 +14,3 @@
+     @account = current_account
++    @account.wxw_profile_image_crops = { avatar: params[:wxw_avatar_crop], header: params[:wxw_header_crop] }
+     UpdateAccountService.new.call(@account, account_params, raise_error: true)
+--- a/app/services/update_account_service.rb
++++ b/app/services/update_account_service.rb
+@@ -18,4 +18,6 @@
+   rescue Mastodon::DimensionsValidationError, Mastodon::StreamValidationError => e
+-    account.errors.add(:avatar, e.message)
++    account.errors.add(:avatar, e.message) if account.errors.empty?
++    raise ActiveRecord::RecordInvalid, account if raise_error
++
+     false
+   end
+--- a/app/serializers/initial_state_serializer.rb
++++ b/app/serializers/initial_state_serializer.rb
+@@ -15,4 +15,6 @@
+   def meta
+     store = default_meta_store
++    store[:wxw_profile_image_limits] = { avatar: Account::Avatar::AVATAR_LIMIT, header: Account::Header::HEADER_LIMIT,
++                                         pixels: Attachmentable::MAX_MATRIX_LIMIT, gif_pixels: Attachmentable::GIF_MATRIX_LIMIT }
+ 
+     if object.current_account
+--- a/lib/paperclip/vips_lazy_thumbnail.rb
++++ b/lib/paperclip/vips_lazy_thumbnail.rb
+@@ -43,5 +43,5 @@
+           target_height = 'ih'
+         else
+-          scale = [@target_geometry.width.to_f / @current_geometry.width, @target_geometry.height.to_f / @current_geometry.height].min
++          scale = animation_scale
+           target_width = (@current_geometry.width * scale).round
+           target_height = (@current_geometry.height * scale).round
+@@ -77,4 +77,8 @@
+ 
+     private
++
++    def animation_scale
++      [@target_geometry.width.to_f / @current_geometry.width, @target_geometry.height.to_f / @current_geometry.height].min
++    end
+ 
+     def correct_current_format!

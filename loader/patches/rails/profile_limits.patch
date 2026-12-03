@@ -1,0 +1,33 @@
+--- a/app/models/account.rb
++++ b/app/models/account.rb
+@@ -69,7 +69,7 @@
+   BACKGROUND_REFRESH_INTERVAL = 1.week.freeze
+   REFRESH_DEADLINE = 6.hours
+   STALE_THRESHOLD = 1.day
+-  DEFAULT_FIELDS_SIZE = 4
++  DEFAULT_FIELDS_SIZE = Wxw::ProfileLimits::PROFILE_FIELDS
+   INSTANCE_ACTOR_ID = -99
+ 
+   USERNAME_RE   = /[a-z0-9_]+([.-]+[a-z0-9_]+)*/i
+@@ -77,8 +77,8 @@
+   URL_PREFIX_RE = %r{\Ahttp(s?)://[^/]+}
+   USERNAME_ONLY_RE = /\A#{USERNAME_RE}\z/i
+   USERNAME_LENGTH_LIMIT = 30
+-  DISPLAY_NAME_LENGTH_LIMIT = 40
+-  NOTE_LENGTH_LIMIT = 500
++  DISPLAY_NAME_LENGTH_LIMIT = Wxw::ProfileLimits::DISPLAY_NAME_LENGTH
++  NOTE_LENGTH_LIMIT = Wxw::ProfileLimits::NOTE_LENGTH
+ 
+   # Hard limits for federated content
+   USERNAME_LENGTH_HARD_LIMIT = 2048
+--- a/app/validators/status_pin_validator.rb
++++ b/app/validators/status_pin_validator.rb
+@@ -1,7 +1,7 @@
+ # frozen_string_literal: true
+ 
+ class StatusPinValidator < ActiveModel::Validator
+-  PIN_LIMIT = 5
++  PIN_LIMIT = Wxw::ProfileLimits::PINNED_STATUSES
+ 
+   def validate(pin)
+     pin.errors.add(:base, I18n.t('statuses.pin_errors.reblog')) if pin.status.reblog?

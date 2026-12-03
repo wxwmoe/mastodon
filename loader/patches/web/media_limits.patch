@@ -1,3 +1,645 @@
+--- a/app/javascript/mastodon/features/account_edit/modals/image_upload.tsx
++++ b/app/javascript/mastodon/features/account_edit/modals/image_upload.tsx
+@@ -1,3 +1,3 @@
+-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
++import { useCallback, useEffect, useRef, useState } from 'react';
+ import type { ChangeEventHandler, FC } from 'react';
+ 
+@@ -7,8 +7,11 @@
+ import Cropper from 'react-easy-crop';
+ 
++import { showAlert, showGenericAlert } from '@/mastodon/actions/alerts';
+ import { setDragUploadEnabled } from '@/mastodon/actions/compose_typed';
+ import { Button } from '@/mastodon/components/button';
+ import { RangeInputField } from '@/mastodon/components/form_fields/range_input_field';
++import { profileImageLimits } from '@/mastodon/initial_state';
+ import {
++  getProfileImageByteLimit,
+   selectImageInfo,
+   uploadImage,
+@@ -42,4 +45,17 @@
+     defaultMessage: 'Replace cover photo',
+   },
++  sizeLimit: {
++    id: 'account_edit.upload_modal.size_limit',
++    defaultMessage: 'The original file exceeds the {limit, number} MiB limit.',
++  },
++  pixelLimit: {
++    id: 'account_edit.upload_modal.pixel_limit',
++    defaultMessage:
++      'The original image exceeds the limit of {limit, number} pixels.',
++  },
++  gifPixelLimit: {
++    id: 'account_edit.upload_modal.gif_pixel_limit',
++    defaultMessage: 'The GIF exceeds the limit of {limit, number} pixels.',
++  },
+   zoomLabel: {
+     id: 'account_edit.upload_modal.step_crop.zoom',
+@@ -47,4 +63,35 @@
+   },
+ });
++
++// Use the embedded still PNG. An APNG's default image can differ from animation frame one.
++async function profilePreviewBlob(file: File): Promise<Blob> {
++  if (file.type !== 'image/png' || file.size < 33) return file;
++  const buffer = await file.arrayBuffer();
++  const view = new DataView(buffer);
++  if (view.getUint32(0) !== 0x89504e47 || view.getUint32(4) !== 0x0d0a1a0a)
++    return file;
++
++  const parts: Blob[] = [];
++  let start = 0;
++  let pngEnd = view.byteLength;
++  for (let offset = 8; offset + 12 <= view.byteLength; ) {
++    const end = offset + view.getUint32(offset) + 12;
++    if (end > view.byteLength) break;
++    const type = String.fromCharCode(...new Uint8Array(buffer, offset + 4, 4));
++    if (type === 'IEND') {
++      pngEnd = end;
++      break;
++    }
++    if (type === 'IDAT' && parts.length === 0) return file;
++    if (type === 'acTL' || type === 'fcTL' || type === 'fdAT') {
++      if (offset > start) parts.push(file.slice(start, offset));
++      start = end;
++    }
++    offset = end;
++  }
++  return parts.length
++    ? new Blob([...parts, file.slice(start, pngEnd)], { type: file.type })
++    : file;
++}
+ 
+ export const ImageUploadModal: FC<
+@@ -61,75 +108,103 @@
+   // State for individual steps.
+   const [step, setStep] = useState<'select' | 'crop' | 'alt'>('select');
+-  const [imageSrc, setImageSrc] = useState<string | null>(null);
+-  const [imageBlob, setImageBlob] = useState<Blob | null>(null);
+-
+-  const handleFile = useCallback((file: File) => {
+-    try {
+-      // If the image is animated, skip cropping and go straight to alt text.
+-      if (file.type === 'image/gif') {
+-        setImageBlob(file);
+-        setStep('alt');
++  const [file, setFile] = useState<File | null>(null);
++  const [image, setImage] = useState<HTMLImageElement | null>(null);
++  const [selection, setSelection] = useState<Area>();
++  const dispatch = useAppDispatch();
++
++  const handleFile = useCallback(
++    (next: File) => {
++      const byteLimit = getProfileImageByteLimit(location);
++      if (next.size > byteLimit) {
++        dispatch(
++          showAlert({
++            message: messages.sizeLimit,
++            values: { limit: byteLimit / 1024 ** 2 },
++          }),
++        );
+         return;
+       }
+-
+-      const reader = new FileReader();
+-      reader.onload = () => {
+-        const dataUri = reader.result;
+-        if (typeof dataUri !== 'string') {
+-          throw new Error('Expected a string');
++      setSelection(undefined);
++      setFile(next);
++    },
++    [dispatch, location],
++  );
++
++  useEffect(() => {
++    if (!file) return;
++
++    const preview = new Image();
++    let active = true;
++    let url: string | undefined;
++    preview.onload = () => {
++      const isGif = file.type === 'image/gif';
++      const limit = isGif
++        ? profileImageLimits?.gif_pixels
++        : profileImageLimits?.pixels;
++      if (limit && preview.naturalWidth * preview.naturalHeight > limit) {
++        dispatch(
++          showAlert({
++            message: isGif ? messages.gifPixelLimit : messages.pixelLimit,
++            values: { limit },
++          }),
++        );
++        setFile(null);
++        return;
++      }
++      setImage(preview);
++      setStep(isGif ? 'alt' : 'crop');
++    };
++    const handleError = () => {
++      if (active) {
++        dispatch(showGenericAlert());
++        setFile(null);
++      }
++    };
++    preview.onerror = handleError;
++    void profilePreviewBlob(file)
++      .then((blob) => {
++        if (active) {
++          url = URL.createObjectURL(blob);
++          preview.src = url;
+         }
+-        setImageSrc(dataUri);
+-        setStep('crop');
+-      };
+-      reader.readAsDataURL(file);
+-    } catch (error) {
+-      console.warn('Error with image parsing:', error);
+-      setStep('select');
+-    }
++      })
++      .catch(handleError);
++    return () => {
++      active = false;
++      preview.onload = null;
++      preview.onerror = null;
++      if (url) URL.revokeObjectURL(url);
++    };
++  }, [file, dispatch]);
++
++  const handleCrop = useCallback((crop?: Area) => {
++    setSelection(crop);
++    setStep('alt');
+   }, []);
+ 
+-  const handleCrop = useCallback(
+-    (crop: Area) => {
+-      if (!imageSrc) {
+-        setStep('select');
+-        return;
+-      }
+-      void calculateCroppedImage(imageSrc, crop, location).then((blob) => {
+-        setImageBlob(blob);
+-        setStep('alt');
+-      });
+-    },
+-    [imageSrc, location],
+-  );
+-
+-  const dispatch = useAppDispatch();
+   const handleSave = useCallback(
+     (altText: string) => {
+-      if (!imageBlob) {
+-        setStep('crop');
+-        return;
+-      }
+-      void dispatch(uploadImage({ location, imageBlob, altText })).then(
+-        onClose,
+-      );
++      if (file) {
++        void dispatch(
++          uploadImage({ location, imageBlob: file, altText, crop: selection }),
++        ).then((action) => {
++          if (uploadImage.fulfilled.match(action)) onClose();
++        });
++      }
+     },
+-    [dispatch, imageBlob, location, onClose],
++    [dispatch, file, location, onClose, selection],
+   );
+ 
+   const handleCancel = useCallback(() => {
+-    if (step === 'crop') {
+-      setImageSrc(null);
++    if (step === 'alt' && file?.type !== 'image/gif') {
++      setStep('crop');
++    } else if (step !== 'select') {
++      setImage(null);
++      setFile(null);
+       setStep('select');
+-    } else if (step === 'alt') {
+-      setImageBlob(null);
+-      if (imageSrc) {
+-        setStep('crop');
+-      } else {
+-        setStep('select');
+-      }
+     } else {
+       onClose();
+     }
+-  }, [imageSrc, onClose, step]);
++  }, [file, onClose, step]);
+ 
+   return (
+@@ -143,7 +218,8 @@
+         <StepUpload location={location} onFile={handleFile} />
+       )}
+-      {step === 'crop' && imageSrc && (
++      {step === 'crop' && image && (
+         <StepCrop
+-          src={imageSrc}
++          src={image.src}
++          initialSelection={selection}
+           location={location}
+           onCancel={handleCancel}
+@@ -151,8 +227,10 @@
+         />
+       )}
+-      {step === 'alt' && imageBlob && (
++      {step === 'alt' && image && (
+         <StepAlt
+           location={location}
+-          imageBlob={imageBlob}
++          image={image}
++          isGif={file?.type === 'image/gif'}
++          crop={selection}
+           onCancel={handleCancel}
+           onComplete={handleSave}
+@@ -183,4 +261,5 @@
+     (event) => {
+       const file = event.currentTarget.files?.[0];
++      event.currentTarget.value = '';
+       if (!file || !ALLOWED_MIME_TYPES.includes(file.type)) {
+         return;
+@@ -267,17 +346,16 @@
+     <div className={classes.uploadStepSelect}>
+       <FormattedMessage
+-        id='account_edit.upload_modal.step_upload.header'
+-        defaultMessage='Choose an image'
++        id='account_edit.upload_modal.choose_profile_image'
++        defaultMessage='{location, select, avatar {Choose an avatar} other {Choose a cover photo}}'
++        values={{ location }}
+         tagName='h2'
+       />
+       <FormattedMessage
+-        id='account_edit.upload_modal.step_upload.hint'
+-        defaultMessage='WEBP, PNG, GIF or JPG format, up to {limit}MB.{br}Image will be scaled to {width}x{height}px.'
+-        description='Guideline for avatar and header images.'
++        id='account_edit.upload_modal.profile_limits'
++        defaultMessage='JPG, PNG, GIF or WebP, up to {size, number} MiB.{br}{location, select, avatar {Avatars are cropped to a centered square by default, up to 800 × 800 px. Smaller images are never enlarged.} other {A 3:1 image is recommended. Static cover photos at this ratio can be up to 3000 × 1000 px.}}'
+         values={{
+           br: <br />,
+-          limit: 8,
+-          width: location === 'avatar' ? 400 : 1500,
+-          height: location === 'avatar' ? 400 : 500,
++          location,
++          size: getProfileImageByteLimit(location) / 1024 ** 2,
+         }}
+         tagName='p'
+@@ -307,8 +385,9 @@
+ const StepCrop: FC<{
+   src: string;
++  initialSelection?: Area;
+   location: ImageLocation;
+   onCancel: () => void;
+-  onComplete: (crop: Area) => void;
+-}> = ({ src, location, onCancel, onComplete }) => {
++  onComplete: (crop?: Area) => void;
++}> = ({ src, initialSelection, location, onCancel, onComplete }) => {
+   const [crop, setCrop] = useState({ x: 0, y: 0 });
+   const [croppedArea, setCroppedArea] = useState<Area | null>(null);
+@@ -328,7 +407,8 @@
+   const handleNext = useCallback(() => {
+     if (croppedArea) {
+-      onComplete(croppedArea);
++      const adjusted = crop.x !== 0 || crop.y !== 0 || zoom !== 1;
++      onComplete(adjusted ? croppedArea : undefined);
+     }
+-  }, [croppedArea, onComplete]);
++  }, [crop, croppedArea, onComplete, zoom]);
+ 
+   return (
+@@ -337,6 +417,8 @@
+         <Cropper
+           image={src}
++          initialCroppedAreaPixels={initialSelection}
+           crop={crop}
+           zoom={zoom}
++          onZoomChange={setZoom}
+           onCropChange={setCrop}
+           onCropComplete={handleCropComplete}
+@@ -346,4 +428,10 @@
+       </div>
+ 
++      <FormattedMessage
++        id='account_edit.upload_modal.crop_hint'
++        defaultMessage='{location, select, avatar {Move or zoom to adjust the square crop. The frame is centered by default.} other {Move or zoom to crop. Choose Next without changing the frame to keep the whole image.}}'
++        values={{ location }}
++        tagName='p'
++      />
+       <div className={classes.cropActions}>
+         <RangeInputField
+@@ -374,22 +462,97 @@
+ };
+ 
++const UploadPreview: FC<{
++  image: HTMLImageElement;
++  crop?: Area;
++  location: ImageLocation;
++  isGif: boolean;
++}> = ({ image, crop, location, isGif }) => {
++  const { naturalWidth, naturalHeight } = image;
++  const side = Math.min(naturalWidth, naturalHeight);
++  const { x, y, width, height } =
++    crop ??
++    (location === 'avatar'
++      ? {
++          x: Math.floor((naturalWidth - side) / 2),
++          y: Math.floor((naturalHeight - side) / 2),
++          width: side,
++          height: side,
++        }
++      : { x: 0, y: 0, width: naturalWidth, height: naturalHeight });
++  const scale = Math.min(1, 600 / width, 150 / height);
++  const previewWidth = Math.max(1, Math.round(width * scale));
++  const previewHeight = Math.max(1, Math.round(height * scale));
++  // Drawing once keeps animated WebP on the same first frame saved by the server.
++  const drawPreview = useCallback(
++    (canvas: HTMLCanvasElement | null) => {
++      if (canvas) {
++        canvas
++          .getContext('2d')
++          ?.drawImage(
++            image,
++            x,
++            y,
++            width,
++            height,
++            0,
++            0,
++            canvas.width,
++            canvas.height,
++          );
++      }
++    },
++    [image, x, y, width, height],
++  );
++
++  if (isGif) {
++    return (
++      <svg
++        aria-hidden='true'
++        className={classes.altImage}
++        width={previewWidth}
++        viewBox={[x, y, width, height].join(' ')}
++      >
++        <image href={image.src} width={naturalWidth} height={naturalHeight} />
++      </svg>
++    );
++  }
++
++  return (
++    <canvas
++      aria-hidden='true'
++      className={classes.altImage}
++      width={previewWidth}
++      height={previewHeight}
++      ref={drawPreview}
++    />
++  );
++};
++
+ const StepAlt: FC<{
+-  imageBlob: Blob;
++  image: HTMLImageElement;
++  isGif: boolean;
++  crop?: Area;
+   onCancel: () => void;
+   onComplete: (altText: string) => void;
+   location: ImageLocation;
+-}> = ({ imageBlob, onCancel, onComplete, location }) => {
++}> = ({ image, crop, onCancel, onComplete, location, isGif }) => {
+   const [altText, setAltText] = useState('');
+-
++  const isPending = useAppSelector((state) => state.profileEdit.isPending);
+   const handleComplete = useCallback(() => {
+     onComplete(altText);
+   }, [altText, onComplete]);
+ 
+-  const imageSrc = useMemo(() => URL.createObjectURL(imageBlob), [imageBlob]);
+-
+   return (
+     <>
+       <ImageAltTextField
+-        imageSrc={imageSrc}
++        imageSrc={image.src}
++        preview={
++          <UploadPreview
++            image={image}
++            crop={crop}
++            location={location}
++            isGif={isGif}
++          />
++        }
+         altText={altText}
+         onChange={setAltText}
+@@ -405,5 +568,5 @@
+         </Button>
+ 
+-        <Button onClick={handleComplete}>
++        <Button onClick={handleComplete} disabled={isPending}>
+           <FormattedMessage
+             id='account_edit.upload_modal.done'
+@@ -415,53 +578,2 @@
+   );
+ };
+-
+-async function calculateCroppedImage(
+-  imageSrc: string,
+-  crop: Area,
+-  location: ImageLocation,
+-): Promise<Blob> {
+-  const image = await dataUriToImage(imageSrc);
+-  const maxWidth = location === 'avatar' ? 400 : 1500;
+-  const scale = Math.min(1, maxWidth / crop.width);
+-  const width = Math.round(crop.width * scale);
+-  const height = Math.round(crop.height * scale);
+-  const canvas = new OffscreenCanvas(width, height);
+-  const ctx = canvas.getContext('2d');
+-  if (!ctx) {
+-    throw new Error('Failed to get canvas context');
+-  }
+-
+-  ctx.imageSmoothingQuality = 'high';
+-
+-  // Draw the image
+-  ctx.drawImage(
+-    image,
+-    crop.x,
+-    crop.y,
+-    crop.width,
+-    crop.height,
+-    0,
+-    0,
+-    width,
+-    height,
+-  );
+-
+-  return canvas.convertToBlob();
+-}
+-
+-function dataUriToImage(dataUri: string) {
+-  return new Promise<HTMLImageElement>((resolve, reject) => {
+-    const image = new Image();
+-    image.addEventListener('load', () => {
+-      resolve(image);
+-    });
+-    image.addEventListener('error', (event) => {
+-      if (event.error instanceof Error) {
+-        reject(event.error);
+-      } else {
+-        reject(new Error('Failed to load image'));
+-      }
+-    });
+-    image.src = dataUri;
+-  });
+-}
+--- a/app/javascript/mastodon/features/account_edit/modals/image_alt.tsx
++++ b/app/javascript/mastodon/features/account_edit/modals/image_alt.tsx
+@@ -79,8 +79,9 @@
+ export const ImageAltTextField: FC<{
+   imageSrc: string;
++  preview?: React.ReactNode;
+   altText: string;
+   onChange: (altText: string) => void;
+   hideTip?: boolean;
+-}> = ({ imageSrc, altText, onChange, hideTip }) => {
++}> = ({ imageSrc, preview, altText, onChange, hideTip }) => {
+   const altLimit = useAppSelector(
+     (state) =>
+@@ -98,5 +99,5 @@
+   return (
+     <>
+-      <img src={imageSrc} alt='' className={classes.altImage} />
++      {preview ?? <img src={imageSrc} alt='' className={classes.altImage} />}
+ 
+       <div>
+--- a/app/javascript/mastodon/features/account_edit/modals/styles.module.scss
++++ b/app/javascript/mastodon/features/account_edit/modals/styles.module.scss
+@@ -126,4 +126,7 @@
+ 
+ .altImage {
++  box-sizing: border-box;
++  max-width: 100%;
++  height: auto;
+   max-height: 150px;
+   object-fit: contain;
+--- a/app/javascript/mastodon/reducers/slices/profile_edit.ts
++++ b/app/javascript/mastodon/reducers/slices/profile_edit.ts
+@@ -1,7 +1,12 @@
++import { defineMessage } from 'react-intl';
++
+ import { createSlice } from '@reduxjs/toolkit';
+ 
++import { isAxiosError } from 'axios';
++import type { Area } from 'react-easy-crop';
+ import type { CamelCase } from 'type-fest';
+ 
+ import { fetchAccount } from '@/mastodon/actions/accounts';
++import { showAlert } from '@/mastodon/actions/alerts';
+ import {
+   apiDeleteFeaturedTag,
+@@ -23,4 +28,5 @@
+   ApiHashtagJSON,
+ } from '@/mastodon/api_types/tags';
++import { profileImageLimits } from '@/mastodon/initial_state';
+ import {
+   createAppAsyncThunk,
+@@ -204,4 +210,8 @@
+ export type ImageLocation = 'avatar' | 'header';
+ 
++export function getProfileImageByteLimit(location: ImageLocation) {
++  return profileImageLimits?.[location] ?? 8 * 1024 ** 2;
++}
++
+ export const selectImageInfo = createAppSelector(
+   [
+@@ -222,21 +232,56 @@
+ );
+ 
+-export const uploadImage = createDataLoadingThunk(
++export const uploadImage = createAppAsyncThunk(
+   `${profileEditSlice.name}/uploadImage`,
+-  (arg: { location: ImageLocation; imageBlob: Blob; altText: string }) => {
++  async (
++    arg: {
++      location: ImageLocation;
++      imageBlob: Blob;
++      altText: string;
++      crop?: Area;
++    },
++    { dispatch, rejectWithValue },
++  ) => {
+     const formData = new FormData();
+     formData.append(arg.location, arg.imageBlob);
++    if (arg.crop) {
++      for (const [key, value] of Object.entries(arg.crop)) {
++        formData.append(`wxw_${arg.location}_crop[${key}]`, String(value));
++      }
++    }
+     if (arg.altText) {
+       formData.append(`${arg.location}_description`, arg.altText);
+     }
+ 
+-    return apiPatchProfile(formData);
+-  },
+-  (response, { dispatch }) => {
+-    dispatch(fetchAccount(response.id));
+-    return transformProfile(response);
+-  },
+-  {
+-    useLoadingBar: false,
++    try {
++      const response = await apiPatchProfile(formData);
++      dispatch(fetchAccount(response.id));
++      return transformProfile(response);
++    } catch (error) {
++      const limit = getProfileImageByteLimit(arg.location);
++      if (
++        arg.imageBlob.size <= limit &&
++        isAxiosError<{ details?: Record<string, { error: string }[]> }>(
++          error,
++        ) &&
++        error.response?.status === 422 &&
++        error.response.data?.details?.[`${arg.location}_file_size`]?.some(
++          (detail) => detail.error === 'ERR_LESS_THAN_OR_EQUAL_TO',
++        )
++      ) {
++        dispatch(
++          showAlert({
++            message: defineMessage({
++              id: 'account_edit.upload_modal.processed_size_limit',
++              defaultMessage:
++                'The processed image exceeds the {limit, number} MiB limit.',
++            }),
++            values: { limit: limit / 1024 ** 2 },
++          }),
++        );
++        return rejectWithValue({ error, skipAlert: true });
++      }
++      return rejectWithValue({ error });
++    }
+   },
+ );
+--- a/app/javascript/mastodon/initial_state.ts
++++ b/app/javascript/mastodon/initial_state.ts
+@@ -6,4 +6,10 @@
+ interface InitialStateMeta {
+   access_token: string;
++  wxw_profile_image_limits?: {
++    avatar: number;
++    header: number;
++    pixels: number;
++    gif_pixels: number;
++  };
+   advanced_layout?: boolean;
+   auto_play_gif: boolean;
+@@ -106,4 +112,5 @@
+ }
+ 
++export const profileImageLimits = getMeta('wxw_profile_image_limits');
+ export const activityApiEnabled = getMeta('activity_api_enabled');
+ export const autoPlayGif = getMeta('auto_play_gif');
 --- a/app/javascript/mastodon/components/status.jsx
 +++ b/app/javascript/mastodon/components/status.jsx
 @@ -252,7 +252,7 @@ class Status extends ImmutablePureComponent {

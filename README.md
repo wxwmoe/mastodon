@@ -13,11 +13,11 @@ Mastodon patches used on wxw.moe.
 | --- | --- | --- |
 | [replace_icons](modules/replace_icons/module.conf) | 定制实例图标与 Logo 素材 | — |
 | [instance_languages](modules/instance_languages/module.conf) | 在实例信息中声明站点语言 | [模块说明](modules/instance_languages/README.md) |
-| [status_limit](modules/status_limit/module.conf) | 嘟文上限：500 → 20,000 字符 | — |
+| [status_limit](modules/status_limit/module.conf) | 扩展嘟文、投票上限 | [模块说明](modules/status_limit/README.md) |
 | [status_text_entities](modules/status_text_entities/module.conf) | 优化纯文本显示、字数校验和提及回写，保留 3 秒正则超时与分项兜底 | — |
 | [status_reply_autosuggest](modules/status_reply_autosuggest/module.conf) | 停用编辑框空格后的提及、标签联想 | — |
-| [status_poll_limit](modules/status_poll_limit/module.conf) | 投票选项上限：4 → 16 | — |
-| [media_limits](modules/media_limits/module.conf) | 提升限制至 16 个附件、图片 99 MiB；外站接收的头像/封面 16 MiB、表情 2 MiB | — |
+| [profile_limits](modules/profile_limits/module.conf) | 扩展个人资料、置顶嘟文上限 | [模块说明](modules/profile_limits/README.md) |
+| [media_limits](modules/media_limits/module.conf) | 扩展附件、媒体资源上限 | [模块说明](modules/media_limits/README.md) |
 | [media_cache_storage](modules/media_cache_storage/module.conf) | 联邦缓存使用独立的 S3 存储 | 数据库前置迁移；[模块说明](modules/media_cache_storage/README.md) |
 | [install_themes](modules/install_themes/module.conf) | 安装 Bird UI、Tangerine Neue 和桜主题 | [Mastodon Bird UI][4]、[Tangerine Neue][5] |
 | [account_settings](modules/account_settings/module.conf) | 账号扩展设置 | 数据库前置迁移 |

@@ -74,6 +74,10 @@
 @mixin light-controls {
   --sakura-reaction-edge: var(--color-border-brand-soft);
 
+  ._account_edit_modals__zoomControl input[type="range"] {
+    --color-bg-track: var(--color-border-primary);
+  }
+
   &[data-contrast='high'] {
     --sakura-reaction-edge: var(--color-text-brand);
   }

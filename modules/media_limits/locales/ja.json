@@ -1,4 +1,11 @@
 {
+  "account_edit.upload_modal.choose_profile_image": "{location, select, avatar {アイコンを選択} other {ヘッダー画像を選択}}",
+  "account_edit.upload_modal.crop_hint": "{location, select, avatar {移動やズームで正方形の切り抜き範囲を調整できます。初期位置は中央です。} other {移動またはズームして切り抜けます。そのまま「次へ」を選ぶと画像全体を使用します。}}",
+  "account_edit.upload_modal.gif_pixel_limit": "GIF の画素数が上限の {limit, number} 画素を超えています。",
+  "account_edit.upload_modal.pixel_limit": "元の画像が上限の {limit, number} 画素を超えています。",
+  "account_edit.upload_modal.processed_size_limit": "処理後の画像が上限の {limit, number} MiB を超えています。",
+  "account_edit.upload_modal.profile_limits": "JPG、PNG、GIF、WebP に対応しています（{size, number} MiB まで）。{br}{location, select, avatar {既定では中央を正方形に切り抜きます。最大 800 × 800 ピクセルで、小さい画像は拡大しません。} other {縦横比が 3:1 の画像を推奨します。静止画の場合、この比率では最大 3000 × 1000 ピクセルで保存できます。}}",
+  "account_edit.upload_modal.size_limit": "元のファイルが上限の {limit, number} MiB を超えています。",
   "media_gallery.audio": "音声",
   "media_gallery.show_more": "残り {count} 件の添付ファイルを表示",
   "upload_form.federation_limit": "他のサーバーでは、最初の4件の添付ファイルのみ表示される場合があります。"

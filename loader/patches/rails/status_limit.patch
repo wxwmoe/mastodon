@@ -5,7 +5,18 @@
  
  class StatusLengthValidator < ActiveModel::Validator
 -  MAX_CHARS = 500
-+  MAX_CHARS = Wxw::StatusLimit::MAXIMUM
++  MAX_CHARS = Wxw::StatusLimit::MAX_CHARS
    URL_PLACEHOLDER_CHARS = 23
    URL_PLACEHOLDER = 'x' * 23
  
+--- a/app/validators/poll_options_validator.rb
++++ b/app/validators/poll_options_validator.rb
+@@ -1,7 +1,7 @@
+ # frozen_string_literal: true
+ 
+ class PollOptionsValidator < ActiveModel::Validator
+-  MAX_OPTIONS      = 4
++  MAX_OPTIONS      = Wxw::StatusLimit::MAX_POLL_OPTIONS
+   MAX_OPTION_CHARS = 50
+ 
+   def validate(poll)
