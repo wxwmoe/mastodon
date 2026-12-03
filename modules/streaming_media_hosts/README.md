@@ -1,8 +1,8 @@
 # Streaming 媒体地址映射
 
-`streaming_media_hosts` 根据 WebSocket 请求的 Host，替换 Streaming 消息中的媒体地址，用于通过不同媒体域名访问的镜像站
+镜像站可使用自己的媒体域名。Streaming 按 WebSocket 或服务器发送事件（SSE）请求的 `Host` 选择映射，在发送事件前替换载荷中的媒体地址。
 
-在 Docker Compose 的 streaming 服务设置可选变量：
+在 Docker Compose 的 `streaming` 服务中设置 `STREAMING_MEDIA_HOSTS`。
 
 ```yaml
 services:
@@ -15,9 +15,9 @@ services:
         }
 ```
 
-- 外层键为 WebSocket 请求域名，内层为该站点的「原媒体地址 → 目标媒体地址」替换列表
-- 请求域名忽略大小写和端口；配置中的请求域名不包含端口
-- 未配置、变量为空、替换列表为空或请求 Host 未匹配时，消息保持原样；列表中未配置的来源保持原地址
-- 变量须为有效 JSON 对象，格式错误会阻止 Streaming 启动；不兼容旧的 `source` / `hosts` 结构
+- 外层键填写请求域名，省略端口。匹配时忽略域名大小写和请求中的端口。
+- 内层键是原媒体地址，值是替换地址。按上例，连接 `wss.example.net` 时，事件中的 `s3.example.com` 会替换为 `s3.example.net`。
+- 变量为空、请求域名未配置或其映射为空时，发送原始载荷。没有匹配到的地址保留原值。
+- 变量须为有效的 JSON 对象。格式错误会阻止 Streaming 启动。使用旧版 `source` 和 `hosts` 的配置需改成上例的结构。
 
-替换作用于整个 Streaming 消息文本，按字面匹配原地址，较长来源优先；一次完成替换，生成的地址不会再次匹配。REST API 返回的 URL 不受影响
+替换按字面匹配整个事件载荷。同一位置能匹配多个来源时，优先使用较长的一项，每处只替换一次。REST API 仍返回原来的媒体地址。

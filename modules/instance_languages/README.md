@@ -1,6 +1,6 @@
 # 实例主要语言
 
-在 Web 服务的 `.env.production` 中按展示顺序填写站点及管理团队使用的语言。使用 ISO 639-1 两字母代码，以逗号分隔。
+在 Web 服务的 `.env.production` 中按展示顺序填写站点语言。使用 ISO 639-1 两字母代码，以逗号分隔。
 
 ```dotenv
 WXW_INSTANCE_LANGUAGES=zh,ja,en

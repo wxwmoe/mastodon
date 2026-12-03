@@ -11,41 +11,41 @@ Mastodon patches used on wxw.moe.
 
 | 模块 | 作用 | 依赖 |
 | --- | --- | --- |
-| [replace_icons](modules/replace_icons/module.conf) | 定制实例图标与 Logo 素材 | — |
-| [instance_languages](modules/instance_languages/module.conf) | 在实例信息中声明站点语言 | [模块说明](modules/instance_languages/README.md) |
-| [status_limit](modules/status_limit/module.conf) | 扩展嘟文、投票上限 | [模块说明](modules/status_limit/README.md) |
-| [status_text_entities](modules/status_text_entities/module.conf) | 优化纯文本显示、字数校验和提及回写，保留 3 秒正则超时与分项兜底 | — |
-| [status_reply_autosuggest](modules/status_reply_autosuggest/module.conf) | 停用编辑框空格后的提及、标签联想 | — |
-| [profile_limits](modules/profile_limits/module.conf) | 扩展个人资料、置顶嘟文上限 | [模块说明](modules/profile_limits/README.md) |
-| [media_limits](modules/media_limits/module.conf) | 扩展附件、媒体资源上限 | [模块说明](modules/media_limits/README.md) |
-| [media_cache_storage](modules/media_cache_storage/module.conf) | 联邦缓存使用独立的 S3 存储 | 数据库前置迁移；[模块说明](modules/media_cache_storage/README.md) |
-| [install_themes](modules/install_themes/module.conf) | 安装 Bird UI、Tangerine Neue 和桜主题 | [Mastodon Bird UI][4]、[Tangerine Neue][5] |
-| [account_settings](modules/account_settings/module.conf) | 账号扩展设置 | 数据库前置迁移 |
+| [replace_icons](modules/replace_icons/module.conf) | 替换站点图标 | — |
+| [instance_languages](modules/instance_languages/module.conf) | 声明站点语言 | [模块说明](modules/instance_languages/README.md) |
+| [status_limit](modules/status_limit/module.conf) | 嘟文内容上限 | [模块说明](modules/status_limit/README.md) |
+| [status_text_entities](modules/status_text_entities/module.conf) | 优化纯文本解析 | [模块说明](modules/status_text_entities/README.md) |
+| [status_reply_autosuggest](modules/status_reply_autosuggest/module.conf) | 空格结束输入联想 | [模块说明](modules/status_reply_autosuggest/README.md) |
+| [profile_limits](modules/profile_limits/module.conf) | 用户资料上限 | [模块说明](modules/profile_limits/README.md) |
+| [media_limits](modules/media_limits/module.conf) | 媒体资源上限 | [模块说明](modules/media_limits/README.md) |
+| [media_cache_storage](modules/media_cache_storage/module.conf) | 联邦缓存独立存储 | 数据库前置迁移；[模块说明](modules/media_cache_storage/README.md) |
+| [install_themes](modules/install_themes/module.conf) | 安装站点主题 | [Mastodon Bird UI][4]、[Tangerine Neue][5]；[模块说明](modules/install_themes/README.md) |
+| [account_settings](modules/account_settings/module.conf) | 账号扩展设置 | 数据库前置迁移；[模块说明](modules/account_settings/README.md) |
 | [misskey_cat_ears](modules/misskey_cat_ears/module.conf) | Misskey 猫耳头像框 | `account_settings`；[模块说明](modules/misskey_cat_ears/README.md) |
-| [custom_emoji_preview](modules/custom_emoji_preview/module.conf) | 表情焦点、触摸放大，标签选择器加大 | — |
+| [custom_emoji_preview](modules/custom_emoji_preview/module.conf) | 放大预览自定义表情 | [模块说明](modules/custom_emoji_preview/README.md) |
 | [custom_emoji_packs](modules/custom_emoji_packs/module.conf) | 表情包选单、表情收藏 | 数据库前置、后置迁移；[模块说明](modules/custom_emoji_packs/README.md) |
-| [status_emoji_reactions](modules/status_emoji_reactions/module.conf) | Misskey 表情回应、专用托盘 | `custom_emoji_packs`；数据库前置、后置迁移；[模块说明](modules/status_emoji_reactions/README.md) |
-| [status_settings](modules/status_settings/module.conf) | 嘟文标记扩展，存放各类额外参数 | 数据库前置迁移 |
-| [status_highlight](modules/status_highlight/module.conf) | 富文本嘟文代码高亮 | [Shiki][7] |
-| [profile_rich_text](modules/profile_rich_text/module.conf) | 支持富文本个人简介 | `account_settings`、`status_rich_text`；数据库前置迁移；[模块说明](modules/profile_rich_text/README.md) |
-| [profile_misskey_mfm](modules/profile_misskey_mfm/module.conf) | 支持 Misskey MFM 简介 | `profile_rich_text`、`status_misskey_mfm`；[模块说明](modules/profile_rich_text/README.md#misskey-mfm) |
-| [status_misskey_mfm](modules/status_misskey_mfm/module.conf) | 支持 MFM 嘟文、动画及联邦收发 | `status_rich_text`；[模块说明](modules/status_misskey_mfm/README.md) |
-| [status_rich_text](modules/status_rich_text/module.conf) | 支持富文本嘟文的编辑和联邦互操作 | `status_settings`；[Commonmarker][8]；数据库前置迁移 |
-| [status_remote_visibility](modules/status_remote_visibility/module.conf) | 增加外站可见性和联邦互操作 | `status_settings`；数据库前置迁移 |
-| [streaming_media_hosts](modules/streaming_media_hosts/module.conf) | 按请求来源 Host 替换 Streaming 消息中的媒体文件地址，用于镜像站 | [模块说明](modules/streaming_media_hosts/README.md) |
-| [registration_reason_dedup](modules/registration_reason_dedup/module.conf) | 拒绝与待审核申请完全相同的注册理由 | — |
-| [navigation_entry](modules/navigation_entry/module.conf) | 替换当前热门为本地时间线，并使用喵爪图标 | — |
-| [rate_limit_tiers](modules/rate_limit_tiers/module.conf) | 按用户注册年限逐年放宽请求速率，方便用户管理历史嘟文 | — |
-| [chinese_search](modules/chinese_search/module.conf) | 全文搜索的中文分词和繁简转换 | Elasticsearch [IK][10]、[STConvert][11]；[模块说明](modules/chinese_search/README.md) |
+| [status_settings](modules/status_settings/module.conf) | 嘟文扩展设置 | 数据库前置迁移；[模块说明](modules/status_settings/README.md) |
+| [status_highlight](modules/status_highlight/module.conf) | 嘟文代码高亮 | [Shiki][7]；[模块说明](modules/status_highlight/README.md) |
+| [status_emoji_reactions](modules/status_emoji_reactions/module.conf) | 嘟文表情回应 | `custom_emoji_packs`；数据库前置、后置迁移；[模块说明](modules/status_emoji_reactions/README.md) |
+| [status_rich_text](modules/status_rich_text/module.conf) | 富文本嘟文 | `status_settings`；[Commonmarker][8]；数据库前置迁移；[模块说明](modules/status_rich_text/README.md) |
+| [profile_rich_text](modules/profile_rich_text/module.conf) | 富文本用户简介 | `account_settings`、`status_rich_text`；数据库前置迁移；[模块说明](modules/profile_rich_text/README.md) |
+| [status_misskey_mfm](modules/status_misskey_mfm/module.conf) | Misskey MFM 嘟文 | `status_rich_text`；[模块说明](modules/status_misskey_mfm/README.md) |
+| [profile_misskey_mfm](modules/profile_misskey_mfm/module.conf) | Misskey MFM 简介 | `profile_rich_text`、`status_misskey_mfm`；[模块说明](modules/profile_rich_text/README.md#misskey-mfm) |
+| [status_remote_visibility](modules/status_remote_visibility/module.conf) | 嘟文外站可见范围 | `status_settings`；数据库前置迁移；[模块说明](modules/status_remote_visibility/README.md) |
+| [streaming_media_hosts](modules/streaming_media_hosts/module.conf) | 替换镜像站推送地址 | [模块说明](modules/streaming_media_hosts/README.md) |
+| [registration_reason_dedup](modules/registration_reason_dedup/module.conf) | 拒绝重复注册审核理由 | — |
+| [navigation_entry](modules/navigation_entry/module.conf) | 替换当前热门为本地时间线 | — |
+| [rate_limit_tiers](modules/rate_limit_tiers/module.conf) | 按账号年限放宽请求限额 | [模块说明](modules/rate_limit_tiers/README.md) |
+| [chinese_search](modules/chinese_search/module.conf) | 全文搜索中文分词和繁简转换 | Elasticsearch [IK][10]、[STConvert][11]；[模块说明](modules/chinese_search/README.md) |
 
 ### 模块选择
 
 编辑 `build.sh` 的 `WXW.MOE_MASTODON_PATCHES` 列表：
 
 ```
-status_settings                               # 安装嘟文扩展
-#status_highlight                             # 支持代码高亮
-status_rich_text                              # 支持富文本嘟文
+status_settings                               # 嘟文扩展设置
+#status_highlight                             # 嘟文代码高亮
+status_emoji_reactions                        # 嘟文表情回应
 ```
 
 **禁用前置模块时应同时禁用依赖它的模块**
