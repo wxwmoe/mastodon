@@ -145,6 +145,8 @@ class Wxw::MisskeyMfm::Formatter < TextFormatter
       options[:enhanced] ? value.gsub(/:[a-zA-Z0-9_+-]+:/) { |code| wrap('span', code, marker('plain')) } : value
     when :emoji
       shortcode = line_text(node.value)
+      return options[:emoji_images].fetch(node.value, shortcode) if entities && options[:emoji_images]
+
       entities && options[:federation] ? "\u200B#{shortcode}\u200B" : shortcode
     when :plain then wrap('span', line_text(node.value), marker('plain'))
     when :code, :math_inline then wrap('code', ERB::Util.h(node.value))

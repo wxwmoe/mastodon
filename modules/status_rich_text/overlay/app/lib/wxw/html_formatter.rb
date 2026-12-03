@@ -8,7 +8,13 @@ class Wxw::HtmlFormatter < TextFormatter
 
   def self.for_status(status, options = {})
     formatter = status.wxw_mfm_formatter(options) if status.respond_to?(:wxw_mfm_formatter)
-    formatter || new(status.text, options.merge(content_type: status.wxw_content_type, source_status: status))
+    return formatter if formatter
+
+    if !status.local? && status.wxw_content_type == 'text/markdown'
+      author = status.is_a?(StatusEdit) ? status.status.account : status.account
+      options = options.merge(domain: author.domain)
+    end
+    new(status.text, options.merge(content_type: status.wxw_content_type, source_status: status))
   end
 
   def self.format_status(status, options = {})
@@ -40,6 +46,7 @@ class Wxw::HtmlFormatter < TextFormatter
         next unless entity[:screen_name]
 
         username, domain = entity[:screen_name].split('@')
+        domain ||= options[:domain]
         domain = TagManager.instance.normalize_domain(domain) unless TagManager.instance.local_domain?(domain)
         entity[:screen_name] = [username, domain].compact.join('@')
       end

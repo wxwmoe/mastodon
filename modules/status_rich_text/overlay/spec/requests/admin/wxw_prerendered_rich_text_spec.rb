@@ -39,11 +39,76 @@ RSpec.describe 'Server-rendered rich text' do
 
     get admin_account_statuses_path(author.id)
     expect_rich_content('.batch-table .status__content', count: 2)
+    expect(Nokogiri::HTML5(response.body).css('.wxw-status-source')).to be_empty
+  end
+
+  it 'places one source section between the original post card and its edit history, including for warned posts with quotes' do
+    post = Fabricate(:status, text: '**Original**', wxw_content_type: 'text/markdown', spoiler_text: 'A warning')
+    quoted = Fabricate(:status, text: '<b>Quoted</b>', wxw_content_type: 'text/html')
+    Fabricate(:quote, status: post, quoted_status: quoted, state: :accepted)
+
+    get admin_account_status_path(post.account_id, post)
+    expect(response).to have_http_status(:success)
+    document = Nokogiri::HTML5(response.body)
+    expect(document.css('.wxw-status-source').size).to eq 1
+    source = document.at_css('.status__card + .wxw-status-source')
+    expect(source.attribute('hidden')).to be_present
+    expect(source.at_css('pre code').text).to eq post.text
+    expect(document.at_css('.wxw-status-source + hr.spacer + #history')).to be_present
+    warning = document.at_css('.status__card > details:not([open])')
+    expect(warning.at_css('summary').text).to include('A warning')
+    expect(warning.at_css('.status__quote .status__card')).to be_present
+
+    get admin_account_status_path(quoted.account_id, quoted)
+    expect(response).to have_http_status(:success)
+    source = Nokogiri::HTML5(response.body).at_css('.status__card + .wxw-status-source')
+    expect(source.attribute('hidden')).to be_nil
+    expect(source.at_css('pre code').text).to eq quoted.text
+  end
+
+  it 'shows the original source on the detail page of a boost' do
+    post = Fabricate(:status, text: '**Boosted**', wxw_content_type: 'text/markdown')
+    boost = Fabricate(:status, reblog: post)
+
+    get admin_account_status_path(boost.account_id, boost)
+    expect(response).to have_http_status(:success)
+    source = Nokogiri::HTML5(response.body).at_css('.status__card + .wxw-status-source')
+    expect(source.at_css('small').text).to eq 'text/markdown'
+    expect(source.at_css('pre code').text).to eq post.text
   end
 
   it 'renders account biographies in the admin profile' do
     get admin_account_path(account.id)
     expect_rich_content('.admin-account-bio__content')
+  end
+
+  it 'escapes each edit verbatim while rendering the current body' do
+    author = Fabricate(:account, domain: 'remote.example')
+    status = Fabricate(:status, account: author, text: '<p><strong>Current</strong></p>')
+    original = "  <b>First &amp; only</b>\n\n:cat:  "
+    markdown = "**Second**\n    :cat:\n"
+    [original, markdown].each { |text| status.edits.create!(account: author, text: text, spoiler_text: ':cat:') }
+
+    get admin_account_status_path(author.id, status.id)
+    document = Nokogiri::HTML5(response.body)
+    expect(document.at_css('.status__card .e-content strong').text).to eq 'Current'
+    revisions = document.css('.history .wxw-status-revision-source')
+    expect(revisions.map(&:text)).to eq [original, markdown]
+    expect(revisions.flat_map(&:element_children)).to be_empty
+    expect(document.css('.history .wxw-status-source')).to be_empty
+  end
+
+  if defined?(Wxw::MisskeyMfm)
+    it 'renders adjacent MFM emoji and keeps literal shortcodes in code and plain spans' do
+      Fabricate(:custom_emoji, shortcode: 'kitten')
+      post = Fabricate(:status, text: '$[spin :kitten::kitten:] `:kitten:` <plain>:kitten:</plain>', wxw_content_type: Wxw::MisskeyMfm::MIME)
+
+      get admin_account_status_path(post.account_id, post)
+      body = Nokogiri::HTML5(response.body).at_css('.status__card .e-content .wxw-mfm-root')
+      expect(body.css('.wxw-mfm-spin img').map { |img| img['alt'] }).to eq %w(:kitten: :kitten:)
+      expect(body.at_css('code').text).to eq ':kitten:'
+      expect(body.at_css('.wxw-mfm-plain').text).to eq ':kitten:'
+    end
   end
 
   it 'renders a formatted field received from a remote actor' do

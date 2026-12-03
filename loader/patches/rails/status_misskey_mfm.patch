@@ -20,39 +20,6 @@
 -    fields  = [spoiler_text, text]
 +    fields  = [spoiler_text, wxw_mfm_formatter&.emoji_text || text]
      fields += preloadable_poll.options unless preloadable_poll.nil?
---- a/app/lib/activitypub/parser/status_parser.rb
-+++ b/app/lib/activitypub/parser/status_parser.rb
-@@ -46,6 +46,10 @@
-   end
- 
-+  def wxw_content_type
-+    Wxw::MisskeyMfm::MIME if wxw_mfm_text
-+  end
-+
-   def processed_text
--    return text || '' unless converted_object_type?
-+    return wxw_mfm_text || text || '' unless converted_object_type?
- 
-     [
-@@ -177,4 +181,10 @@
-   private
- 
-+  def wxw_mfm_text
-+    return @wxw_mfm_text if defined?(@wxw_mfm_text)
-+
-+    @wxw_mfm_text = Wxw::MisskeyMfm.incoming(@object) unless converted_object_type?
-+  end
-+
-   def quote_subpolicy(subpolicy)
-     flags = 0
---- a/app/lib/activitypub/activity/create.rb
-+++ b/app/lib/activitypub/activity/create.rb
-@@ -107,4 +107,5 @@
-       account: @account,
-       text: @status_parser.processed_text,
-+      wxw_content_type: @status_parser.wxw_content_type,
-       language: @status_parser.language,
-       spoiler_text: @status_parser.processed_spoiler_text,
 --- a/app/services/fetch_link_card_service.rb
 +++ b/app/services/fetch_link_card_service.rb
 @@ -19,3 +19,4 @@
@@ -112,23 +79,44 @@
        store[:disable_hover_cards] = object_account_user.setting_disable_hover_cards
 --- a/app/views/admin/shared/_status_content.html.haml
 +++ b/app/views/admin/shared/_status_content.html.haml
-@@ -1,2 +1,3 @@
- -# locals: (status:, is_quote: false)
-+- emoji_preview = 'mfm' if status.wxw_content_type == Wxw::MisskeyMfm::MIME
+@@ -4,7 +4,7 @@
+   - if revision
+     .status__content.wxw-status-revision-source= status.text
+   - else
+-    .status__content.e-content.emojify><
++    .status__content.e-content.emojify{ data: { wxw_emoji_preview: ('mfm' if status.wxw_content_type == Wxw::MisskeyMfm::MIME) } }><
+       = prerender_status_content(status)
+   = render partial: 'admin/shared/status_attachments', locals: { status: status.proper, is_quote: is_quote }
  - if status.spoiler_text.present?
-@@ -11,3 +12,3 @@
-         = prerender_custom_emojis(h(status.spoiler_text), status.emojis)
--    .status__content><
-+    .status__content{ data: { wxw_emoji_preview: emoji_preview } }><
-       = prerender_rich_text(status_content_format(status), status.emojis)
-@@ -15,3 +16,3 @@
- - else
--  .status__content><
-+  .status__content{ data: { wxw_emoji_preview: emoji_preview } }><
-     = prerender_rich_text(status_content_format(status), status.emojis)
 --- a/app/views/filters/statuses/_status_filter.html.haml
 +++ b/app/views/filters/statuses/_status_filter.html.haml
 @@ -7,2 +7,2 @@
 -    .status__content><
 +    .status__content{ data: { wxw_emoji_preview: ('mfm' if status.wxw_content_type == Wxw::MisskeyMfm::MIME) } }><
        - if status.spoiler_text.blank?
+--- a/app/helpers/formatting_helper.rb
++++ b/app/helpers/formatting_helper.rb
+@@ -27,12 +27,20 @@
+   module_function :extract_status_plain_text
+ 
+-  def status_content_format(status, enhanced: false, federation: false)
++  def status_content_format(status, enhanced: false, federation: false, emoji_images: nil)
+     quoted_status = status.quote&.quoted_status if status.local?
+ 
+-    Wxw::HtmlFormatter.format_status(status, enhanced: enhanced, federation: federation, preloaded_accounts: ([status.account] + (status.respond_to?(:active_mentions) ? status.active_mentions.map(&:account) : [])).compact, quoted_status: quoted_status)
++    Wxw::HtmlFormatter.format_status(status, enhanced: enhanced, federation: federation, emoji_images: emoji_images, preloaded_accounts: ([status.account] + (status.respond_to?(:active_mentions) ? status.active_mentions.map(&:account) : [])).compact, quoted_status: quoted_status)
+   end
+ 
+   def prerender_status_content(status)
+-    prerender_rich_text(status_content_format(status, enhanced: true), status.emojis)
++    unless status.wxw_content_type == Wxw::MisskeyMfm::MIME
++      return prerender_rich_text(status_content_format(status, enhanced: true), status.emojis)
++    end
++
++    images = status.emojis.to_h do |emoji|
++      code = ":#{emoji.shortcode}:"
++      [code, prerender_custom_emojis(h(code), [emoji])]
++    end
++    prerender_rich_text(status_content_format(status, enhanced: true, emoji_images: images), [])
+   end
+ 

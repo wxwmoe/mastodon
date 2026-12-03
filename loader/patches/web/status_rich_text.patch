@@ -11,7 +11,7 @@
        darkTheme,
 -    });
 -  }
-+      preserveMarkup: element.matches('.admin-account-bio__content, .account-card__bio'),
++      preserveMarkup: element.matches('.admin-account-bio__content, .account-card__bio, .status__content.e-content'),
 +    });
 +  }
 +
@@ -30,14 +30,17 @@
 +  preserveMarkup?: boolean;
    locale: string;
  } & Omit<EmojiAppState, 'currentLocale'>) {
-@@ -115,5 +117,16 @@
+@@ -115,5 +117,19 @@
    }
  
 -  const tokens = tokenizeText(element.innerHTML);
 +  if (preserveMarkup && element instanceof Element) {
 +    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
 +    const textNodes: Text[] = [];
-+    while (walker.nextNode()) textNodes.push(walker.currentNode as Text);
++    while (walker.nextNode()) {
++      const text = walker.currentNode as Text;
++      if (!text.parentElement?.closest('.wxw-mfm-root :is(code, .wxw-mfm-plain)')) textNodes.push(text);
++    }
 +    for (const text of textNodes) {
 +      await updateHtmlWithEmoji({ assetHost, darkTheme, element: text, mode, locale });
 +    }
@@ -520,12 +523,17 @@
  
      p {
        margin: 0;
-@@ -114,3 +60,5 @@
+@@ -114,3 +60,10 @@
      list-style-type: decimal;
    }
  }
 +
 +@include wxw.detailed-status;
++
++.history .wxw-status-revision-source {
++  white-space: pre-wrap;
++  overflow-wrap: anywhere;
++}
 --- a/app/javascript/mastodon/components/status_content.jsx
 +++ b/app/javascript/mastodon/components/status_content.jsx
 @@ -15,12 +15,13 @@
@@ -865,12 +873,16 @@
 +++ b/app/views/admin/statuses/show.html.haml
 @@ -31,2 +31,3 @@
          %td= standard_locale_name(@status.language)
-+      = render 'admin/statuses/wxw_post_format', status: @status
++      = render 'admin/statuses/wxw_post_format', status: @status.proper
        %tr
-@@ -59,1 +60,2 @@
--= render partial: 'admin/shared/status', object: @status
-+= render partial: 'admin/shared/status', object: @status
-+= render 'admin/statuses/wxw_source', status: @status
+@@ -57,6 +58,7 @@
+ %h3= t('admin.statuses.contents')
+ 
+ = render partial: 'admin/shared/status', object: @status
++= render 'admin/statuses/wxw_source', status: @status.proper
+ 
+ %hr.spacer/
+ 
 --- a/app/javascript/mastodon/components/status/content.tsx
 +++ b/app/javascript/mastodon/components/status/content.tsx
 @@ -1,25 +1,25 @@
@@ -1281,3 +1293,59 @@
 +    statusContent = stripLastHtmlNode(source);
      // and add the tags to the bar
      hashtagsInBar.push(...lastLineHashtags);
+--- a/app/javascript/entrypoints/admin.tsx
++++ b/app/javascript/entrypoints/admin.tsx
+@@ -311,3 +311,13 @@
+ ready(() => {
++  const source = document.querySelector<HTMLElement>('.wxw-status-source[hidden]');
++  const warning = source?.previousElementSibling?.querySelector<HTMLDetailsElement>(':scope > details');
++  if (source && warning) {
++    const syncSource = () => {
++      source.hidden = !warning.open;
++    };
++    syncSource();
++    warning.addEventListener('toggle', syncSource);
++  }
++
+   const domainBlockSeveritySelect = document.querySelector<HTMLSelectElement>(
+     'select#domain_block_severity',
+--- a/app/javascript/styles/mastodon/admin.scss
++++ b/app/javascript/styles/mastodon/admin.scss
+@@ -2129,6 +2129,21 @@
+   }
+ }
+ 
++.custom-scrollbars .wxw-status-source pre {
++  scrollbar-width: thin;
++  scrollbar-color:
++    var(--sakura-scrollbar, var(--color-border, var(--color-accent, var(--color-text-secondary))))
++    var(--color-bg, var(--color-bg-secondary));
++}
++
++.wxw-status-source[hidden] {
++  display: none;
++}
++
++.status__card:has(> details[open]) + .wxw-status-source[hidden] {
++  display: block;
++}
++
+ .status__card {
+   padding: 15px;
+   border-radius: 4px;
+@@ -2171,5 +2186,5 @@
+   > details {
+-    summary {
++    > summary {
+       display: block;
+       box-sizing: border-box;
+       color: var(--color-text-primary);
+@@ -2205,7 +2220,7 @@
+       }
+     }
+ 
+-    &[open] summary {
++    &[open] > summary {
+       margin-bottom: 16px;
+ 
+       &::after {

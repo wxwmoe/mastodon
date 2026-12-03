@@ -1,36 +1,59 @@
 --- a/app/javascript/mastodon/utils/html.ts
 +++ b/app/javascript/mastodon/utils/html.ts
-@@ -4,2 +4,3 @@
+@@ -3,4 +3,5 @@
+ import htmlConfig from '../../config/html-tags.json';
  
 +import { mfmBlurControl, mfmElement } from '../components/wxw_mfm';
  import { inertStyleAttribute, richTextStyle, richTextTemplate } from './wxw_rich_text_html';
-@@ -65,2 +66,3 @@
  
-+  const hasMfm = !!wrapper.content.querySelector('div.wxw-mfm-root');
+@@ -61,13 +62,20 @@
+   options: HTMLToStringOptions<Arg> = {},
+ ) {
+-  const wrapper = richTextTemplate(htmlString);
++  return htmlFragmentToComponents(richTextTemplate(htmlString).content, options);
++}
++
++export function htmlFragmentToComponents<Arg extends Record<string, unknown>>(
++  fragment: DocumentFragment,
++  options: HTMLToStringOptions<Arg> = {},
++) {
++  const hasMfm = !!fragment.querySelector('div.wxw-mfm-root');
+ 
    const rootChildren: Awaited<React.ReactNode>[] = [];
-@@ -71,3 +73,3 @@
+   const queue: QueueItem[] = [
+-    { node: wrapper.content, parent: rootChildren, depth: 0 },
++    { node: fragment, parent: rootChildren, depth: 0 },
+   ];
+ 
    const {
 -    maxDepth = 10,
 +    maxDepth = hasMfm ? 64 : 10,
      allowedTags = defaultAllowedTags,
-@@ -104,3 +106,5 @@
+     onAttribute,
+@@ -102,5 +110,7 @@
+         const text = node.textContent;
          if (text) {
 -          if (onText) {
 +          if (hasMfm && node.parentElement?.closest('div.wxw-mfm-root :is(code, .wxw-mfm-plain)')) {
 +            parent.push(text);
 +          } else if (onText) {
              parent.push(onText(text, extraArgs, node));
-@@ -177,3 +181,4 @@
+           } else {
+@@ -175,5 +185,6 @@
+ 
          // If onElement is provided, use it to create the element.
 -        if (onElement) {
 +        if (hasMfm) element = mfmElement(node, props, children);
 +        if (onElement && element === undefined) {
            const component = onElement(node, props, children, extraArgs);
-@@ -195,3 +200,3 @@
+ 
+@@ -194,5 +205,5 @@
+ 
          // Push the element to the parent.
 -        parent.push(element);
 +        parent.push(hasMfm ? mfmBlurControl(node, props, children, element) : element);
  
+         // Iterate over the node children with the newly created component.
 --- a/app/javascript/mastodon/features/compose/components/compose_form.jsx
 +++ b/app/javascript/mastodon/features/compose/components/compose_form.jsx
 @@ -41,2 +41,3 @@
@@ -107,3 +130,15 @@
 +      ) {
          return;
        }
+--- a/app/javascript/entrypoints/public.tsx
++++ b/app/javascript/entrypoints/public.tsx
+@@ -108,4 +108,9 @@
+ 
+   restorePrerenderedStyles(document);
++  const previews = document.querySelectorAll<HTMLElement>('.status__content.e-content[data-wxw-emoji-preview="mfm"]');
++  if (previews.length) {
++    void import('@/mastodon/components/wxw_mfm_preview').then(({ renderMfmPreviews }) =>
++      renderMfmPreviews(previews));
++  }
+ 
+   document

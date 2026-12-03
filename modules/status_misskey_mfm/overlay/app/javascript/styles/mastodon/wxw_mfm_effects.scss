@@ -343,6 +343,7 @@
     position: relative;
   }
 
+  .wxw-mfm-blur:not([data-revealed]),
   .wxw-mfm-blur:not(:hover, :focus-within, [data-revealed='true'])
     .wxw-mfm-blurred {
     filter: blur(6px);
@@ -503,7 +504,7 @@
     animation-name: wxw-mfm-spin-y;
   }
 
-  &[data-wxw-mfm-animated='false']
+  &:not([data-wxw-mfm-animated='true'])
     :is(
       .wxw-mfm-jelly,
       .wxw-mfm-tada,
@@ -517,7 +518,7 @@
     animation: none;
   }
 
-  &[data-wxw-mfm-animated='false'] .wxw-mfm-rainbow {
+  &:not([data-wxw-mfm-animated='true']) .wxw-mfm-rainbow {
     display: inline;
     background-image: linear-gradient(to right, red 0%, orange 17%, yellow 33%, lime 50%, cyan 67%, blue 83%, magenta 100%);
     background-clip: text;

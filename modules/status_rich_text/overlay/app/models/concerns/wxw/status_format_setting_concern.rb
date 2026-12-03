@@ -7,7 +7,7 @@ module Wxw::StatusFormatSettingConcern
 
   included do
     self.supported_setting_keys += %w(text_type)
-    self.allowed_remote_settings += [{ 'text_type' => 'mfm' }]
+    self.allowed_remote_settings += [{ 'text_type' => 'markdown' }, { 'text_type' => 'mfm' }]
     validate :supported_text_type
   end
 

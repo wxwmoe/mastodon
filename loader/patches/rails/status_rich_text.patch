@@ -40,7 +40,7 @@
        end
 --- a/app/helpers/formatting_helper.rb
 +++ b/app/helpers/formatting_helper.rb
-@@ -22,14 +22,26 @@
+@@ -22,14 +22,30 @@
    end
  
    def extract_status_plain_text(status)
@@ -55,6 +55,10 @@
  
 -    html_aware_format(status.text, status.local?, preloaded_accounts: [status.account] + (status.respond_to?(:active_mentions) ? status.active_mentions.map(&:account) : []), quoted_status: quoted_status)
 +    Wxw::HtmlFormatter.format_status(status, enhanced: enhanced, federation: federation, preloaded_accounts: ([status.account] + (status.respond_to?(:active_mentions) ? status.active_mentions.map(&:account) : [])).compact, quoted_status: quoted_status)
++  end
++
++  def prerender_status_content(status)
++    prerender_rich_text(status_content_format(status, enhanced: true), status.emojis)
 +  end
 +
 +  def prerender_rich_text(html, emojis)
@@ -628,7 +632,7 @@
 @@ -180,4 +180,5 @@
  
    def update_immediate_attributes!
-+    @status.wxw_content_type = @status_parser.try(:wxw_content_type)
++    @status.wxw_content_type = @status_parser.wxw_content_type
      @status.text         = @status_parser.processed_text
      @status.spoiler_text = @status_parser.processed_spoiler_text
 @@ -435,5 +436,7 @@
@@ -645,7 +649,7 @@
  
    def prepare_contents
 -    text&.strip!
-+    text&.strip! unless wxw_setting(:text_type) == 'mfm'
++    text&.strip! unless wxw_setting(:text_type) == 'mfm' || (!local? && wxw_setting(:text_type) == 'markdown')
      spoiler_text&.strip!
    end
 --- a/app/views/admin/accounts/show.html.haml
@@ -668,17 +672,34 @@
        .account-card__counters
 --- a/app/views/admin/shared/_status_content.html.haml
 +++ b/app/views/admin/shared/_status_content.html.haml
-@@ -11,8 +11,8 @@
-         = prerender_custom_emojis(h(status.spoiler_text), status.emojis)
-     .status__content><
+@@ -1,4 +1,12 @@
+ -# locals: (status:, is_quote: false)
++- revision = status.is_a?(StatusEdit)
++- body = capture do
++  - if revision
++    .status__content.wxw-status-revision-source= status.text
++  - else
++    .status__content.e-content.emojify><
++      = prerender_status_content(status)
++  = render partial: 'admin/shared/status_attachments', locals: { status: status.proper, is_quote: is_quote }
+ - if status.spoiler_text.present?
+   %details<
+     %summary{
+@@ -8,11 +16,7 @@
+       }
+     }><
+       %strong>
+-        = prerender_custom_emojis(h(status.spoiler_text), status.emojis)
+-    .status__content><
 -      = prerender_custom_emojis(status_content_format(status), status.emojis)
-+      = prerender_rich_text(status_content_format(status), status.emojis)
-     = render partial: 'admin/shared/status_attachments', locals: { status: status.proper, is_quote: is_quote }
+-    = render partial: 'admin/shared/status_attachments', locals: { status: status.proper, is_quote: is_quote }
++        = revision ? status.spoiler_text : prerender_custom_emojis(h(status.spoiler_text), status.emojis)
++    = body
  - else
-   .status__content><
+-  .status__content><
 -    = prerender_custom_emojis(status_content_format(status), status.emojis)
-+    = prerender_rich_text(status_content_format(status), status.emojis)
-   = render partial: 'admin/shared/status_attachments', locals: { status: status.proper, is_quote: is_quote }
+-  = render partial: 'admin/shared/status_attachments', locals: { status: status.proper, is_quote: is_quote }
++  = body
 --- a/app/views/filters/statuses/_status_filter.html.haml
 +++ b/app/views/filters/statuses/_status_filter.html.haml
 @@ -7,10 +7,10 @@
@@ -710,3 +731,36 @@
 +              = prerender_rich_text(html_aware_format(option, status.local?, multiline: false), status.emojis)
      %button.button.button-secondary{ disabled: true }
        = t('polls.vote')
+--- a/app/lib/activitypub/parser/status_parser.rb
++++ b/app/lib/activitypub/parser/status_parser.rb
+@@ -46,6 +46,10 @@
+   end
+ 
++  def wxw_content_type
++    wxw_source&.first
++  end
++
+   def processed_text
+-    return text || '' unless converted_object_type?
++    return wxw_source&.last || text || '' unless converted_object_type?
+ 
+     [
+@@ -177,4 +181,10 @@
+   private
+ 
++  def wxw_source
++    return @wxw_source if defined?(@wxw_source)
++
++    @wxw_source = Wxw::PostFormat.incoming_source(@object) unless converted_object_type?
++  end
++
+   def quote_subpolicy(subpolicy)
+     flags = 0
+--- a/app/lib/activitypub/activity/create.rb
++++ b/app/lib/activitypub/activity/create.rb
+@@ -107,4 +107,5 @@
+       account: @account,
+       text: @status_parser.processed_text,
++      wxw_content_type: @status_parser.wxw_content_type,
+       language: @status_parser.language,
+       spoiler_text: @status_parser.processed_spoiler_text,

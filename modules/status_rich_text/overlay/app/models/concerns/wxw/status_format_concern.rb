@@ -8,7 +8,7 @@ module Wxw::StatusFormatConcern
   end
 
   def wxw_source_text?
-    local? || wxw_setting(:text_type) == 'mfm'
+    local? || %w(markdown mfm).include?(wxw_setting(:text_type))
   end
 
   # Validation and serialization may submit identical HTML to the strict

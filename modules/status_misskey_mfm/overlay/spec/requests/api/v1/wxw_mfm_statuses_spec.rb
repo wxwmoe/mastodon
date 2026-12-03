@@ -214,7 +214,7 @@ RSpec.describe 'MFM posts and incoming activities', :aggregate_failures do
     end
 
     def receive_source_edit
-      receive_note('Update', 'source' => { 'mediaType' => 'text/markdown', 'content' => 'md' }, '_misskey_content' => edited, 'updated' => updated.iso8601)
+      receive_note('Update', 'source' => nil, '_misskey_content' => edited, 'updated' => updated.iso8601)
     end
 
     it 'prioritizes typed source and tracks edits which leave the remote HTML identical' do
@@ -264,7 +264,7 @@ RSpec.describe 'MFM posts and incoming activities', :aggregate_failures do
       source = "  <center>猫</center>\n"
       status = receive_note('Create', 'source' => nil, '_misskey_content' => source)
       expect(status).to have_attributes(text: source, wxw_content_type: mime)
-      expect(WxwStatusSetting.new(status: status, settings: { 'text_type' => 'markdown' })).to_not be_valid
+      expect(WxwStatusSetting.new(status: status, settings: { 'text_type' => 'html' })).to_not be_valid
       expect(WxwStatusSetting.new(status: status, settings: { 'text_type' => 'mfm', 'remote_visibility' => 'private' })).to_not be_valid
     end
 

@@ -34,6 +34,19 @@ class Wxw::PostFormat
       formats.key(content_type) || raise(ArgumentError, 'Invalid content type')
     end
 
+    def incoming_source(object)
+      source = object['source']
+      if source.is_a?(Hash) && source['mediaType'].is_a?(String) && source['mediaType'].partition(';').first.strip.casecmp?('text/markdown')
+        text = source['content']
+        return ['text/markdown', text] if text.is_a?(String) && text.valid_encoding? && text.present?
+      end
+
+      return unless defined?(Wxw::MisskeyMfm)
+
+      mfm = Wxw::MisskeyMfm.incoming(object)
+      [Wxw::MisskeyMfm::MIME, mfm] if mfm
+    end
+
     def render(text, content_type, status = nil)
       return '' if text.blank?
 

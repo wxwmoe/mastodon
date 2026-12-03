@@ -3,7 +3,7 @@ import { IntlProvider } from 'react-intl';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { htmlStringToComponents } from 'mastodon/utils/html';
+import { htmlFragmentToComponents, htmlStringToComponents } from 'mastodon/utils/html';
 
 import { observeMfmLayout } from './wxw_mfm_layout';
 
@@ -44,6 +44,19 @@ function mount(body: string) {
 }
 
 describe('MFM display', () => {
+  it('renders a server-parsed preview with the same blur controls and preserves its content', () => {
+    const template = document.createElement('template');
+    template.innerHTML = '<div class="wxw-mfm-root"><pre>\n\nline</pre><span class="wxw-mfm-blur"><a href="/@cat"><img src="/cat.png" alt=":cat:"></a></span><span data-wxw-style="color: red">Red</span></div>';
+    const { container, getByText } = render(<IntlProvider locale='en'>{htmlFragmentToComponents(template.content)}</IntlProvider>);
+    expect(container.querySelector('pre')?.textContent).toBe('\nline');
+    expect(getByText('Red').style.color).toBe('red');
+    const image = container.querySelector('img')!;
+    const blur = image.closest('.wxw-mfm-blur')!;
+    expect(blur.getAttribute('data-revealed')).toBe('false');
+    fireEvent.click(image);
+    expect(blur.getAttribute('data-revealed')).toBe('true');
+  });
+
   it.each([200, 400, 600])(
     'disables the original emoji preview inside a %i%% zoom',
     (size) => {
