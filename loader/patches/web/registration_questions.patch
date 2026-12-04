@@ -1,0 +1,25 @@
+--- a/app/javascript/entrypoints/public.tsx
++++ b/app/javascript/entrypoints/public.tsx
+@@ -246,6 +246,22 @@
+     ),
+   );
+ 
++  const questions = document.querySelector<HTMLFieldSetElement>(
++    '.wxw-registration-questions',
++  );
++  if (questions) {
++    const message = questions.dataset.blankMessage ?? '';
++    for (const answer of questions.querySelectorAll('textarea')) {
++      const validate = () => {
++        answer.setCustomValidity(
++          /^\p{White_Space}+$/u.test(answer.value) ? message : '',
++        );
++      };
++      answer.addEventListener('input', validate);
++      validate();
++    }
++  }
++
+   on('input', '#user_password,#user_password_confirmation', () => {
+     const password = document.querySelector<HTMLInputElement>(
+       'input#user_password',

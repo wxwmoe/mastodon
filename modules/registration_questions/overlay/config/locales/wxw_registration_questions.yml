@@ -1,0 +1,45 @@
+en:
+  wxw:
+    registration_questions:
+      title: Reason for applying (required)
+      question_1: Why would you like to join wxw.moe?
+      question_2: What does ACGN stand for?
+      question_3: Do you agree to the community rules of wxw.moe?
+      hint: Please answer the questions above briefly. Applications with frivolous answers will be rejected.
+      web_only: Please use the website to enter your reason for applying.
+ja:
+  wxw:
+    registration_questions:
+      title: 登録申請の理由（必須）
+      question_1: wxw.moe に登録したい理由は何ですか？
+      question_2: ACGN とは何の略ですか？
+      question_3: wxw.moe のコミュニティルールに同意しますか？
+      hint: 以上の質問に簡潔にお答えください。不真面目な回答が含まれる申請は却下します。
+      web_only: 登録を希望する理由はウェブサイトの申請フォームにご記入ください。
+zh-CN:
+  wxw:
+    registration_questions:
+      title: 注册申请审核理由（必填）
+      question_1: 你为什么想在呜呜站注册？
+      question_2: ACGN 分别指什么？
+      question_3: 你同意呜呜站的社区规则吗？
+      hint: 请简要作答以上问题，乱填的申请将被拒绝。
+      web_only: 请前往网页填写注册申请理由。
+zh-HK:
+  wxw:
+    registration_questions:
+      title: 註冊申請審核理由（必填）
+      question_1: 你為甚麼想在呜呜站註冊？
+      question_2: ACGN 分別代表甚麼？
+      question_3: 你同意呜呜站的社群守則嗎？
+      hint: 請簡要作答以上問題，胡亂填寫的申請將不獲接納。
+      web_only: 請前往網頁填寫註冊申請理由。
+zh-TW:
+  wxw:
+    registration_questions:
+      title: 註冊申請審核理由（必填）
+      question_1: 你為什麼想在呜呜站註冊？
+      question_2: ACGN 分別代表什麼？
+      question_3: 你同意呜呜站的社群守則嗎？
+      hint: 請簡要作答以上問題，隨意填寫的申請將被拒絕。
+      web_only: 請前往網頁填寫註冊申請理由。

@@ -1,11 +1,8 @@
 --- a/app/models/user_invite_request.rb
 +++ b/app/models/user_invite_request.rb
-@@ -12,6 +12,8 @@
- #
+@@ -16,3 +16,5 @@
  
- class UserInviteRequest < ApplicationRecord
 +  include Wxw::RegistrationReasonDedup
 +
-   TEXT_SIZE_LIMIT = 420
- 
    belongs_to :user, inverse_of: :invite_request
+   validates :text, presence: true, length: { maximum: TEXT_SIZE_LIMIT }

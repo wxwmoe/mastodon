@@ -33,6 +33,7 @@ Mastodon patches used on wxw.moe.
 | [profile_misskey_mfm](modules/profile_misskey_mfm/module.conf) | Misskey MFM 简介 | `profile_rich_text`、`status_misskey_mfm`；[模块说明](modules/profile_rich_text/README.md#misskey-mfm) |
 | [status_remote_visibility](modules/status_remote_visibility/module.conf) | 嘟文外站可见范围 | `status_settings`；数据库前置迁移；[模块说明](modules/status_remote_visibility/README.md) |
 | [streaming_media_hosts](modules/streaming_media_hosts/module.conf) | 替换镜像站推送地址 | [模块说明](modules/streaming_media_hosts/README.md) |
+| [registration_questions](modules/registration_questions/module.conf) | 网页注册审核理由 | [模块说明](modules/registration_questions/README.md) |
 | [registration_reason_dedup](modules/registration_reason_dedup/module.conf) | 拒绝重复注册审核理由 | — |
 | [navigation_entry](modules/navigation_entry/module.conf) | 替换当前热门为本地时间线 | — |
 | [rate_limit_tiers](modules/rate_limit_tiers/module.conf) | 按账号年限放宽请求限额 | [模块说明](modules/rate_limit_tiers/README.md) |

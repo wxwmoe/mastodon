@@ -1,0 +1,23 @@
+// The heading adds a little space above its text inside the line box.
+.wxw-registration-divider {
+  block-size: 3px;
+  margin: 35px 0 33px;
+  border: 0;
+  color: var(--color-border-primary);
+  background: radial-gradient(circle closest-side, currentColor 80%, transparent) 0 center / 11px 3px repeat-x;
+
+  @media (forced-colors: active) {
+    border-block-start: 3px dotted;
+  }
+}
+
+.wxw-registration-questions textarea {
+  scrollbar-width: thin;
+  scrollbar-color:
+    var(--sakura-scrollbar, var(--color-border, var(--color-accent, var(--color-text-secondary))))
+    var(--color-bg, var(--color-bg-secondary));
+}
+
+.wxw-registration-questions .error {
+  white-space: pre-line;
+}

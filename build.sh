@@ -35,6 +35,7 @@ profile_misskey_mfm                               # 支持 MFM 简介
 status_emoji_reactions                            # 支持表情回应
 status_remote_visibility                          # 支持外站可见性
 streaming_media_hosts                             # 替换媒体资源网址
+registration_questions                            # 增加注册审核理由
 registration_reason_dedup                         # 拦截重复注册理由
 navigation_entry                                  # 替换当前热门入口
 rate_limit_tiers                                  # 用户年限放宽限速

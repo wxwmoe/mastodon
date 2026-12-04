@@ -1,0 +1,22 @@
+%hr.wxw-registration-divider{ 'aria-hidden': 'true' }
+%fieldset.fields-group.wxw-registration-questions{ 'aria-describedby': 'registration-questions-hint', data: { blank_message: t('errors.messages.blank') } }
+  %legend.lead= t('wxw.registration_questions.title')
+
+  = f.simple_fields_for :registration_answers, answers do |fields|
+    - Wxw::RegistrationQuestions::FIELDS.each_with_index do |field, index|
+      - question = t("wxw.registration_questions.#{field}")
+      = fields.input field,
+                     as: :text,
+                     label: "#{index + 1}. #{question}",
+                     required: true,
+                     hint: false,
+                     input_html: { rows: 2, maxlength: Wxw::RegistrationQuestions::ANSWER_SIZE_LIMIT },
+                     wrapper: :with_block_label
+
+  = f.simple_fields_for :invite_request do |reason|
+    - if reason.object.errors.include?(:text)
+      .input.field_with_errors{ role: 'alert' }
+        = reason.error :text
+  %p.hint#registration-questions-hint
+    %span{ 'aria-hidden': 'true' } 🌸
+    = t('wxw.registration_questions.hint')

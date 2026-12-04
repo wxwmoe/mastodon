@@ -1,0 +1,95 @@
+--- a/app/controllers/api/v1/accounts_controller.rb
++++ b/app/controllers/api/v1/accounts_controller.rb
+@@ -2,6 +2,7 @@
+ 
+ class Api::V1::AccountsController < Api::BaseController
+   include RegistrationHelper
++  include Wxw::WebRegistration
+ 
+   before_action -> { authorize_if_got_token! :read, :'read:accounts' }, except: [:create, :follow, :unfollow, :remove_from_followers, :block, :unblock, :mute, :unmute]
+   before_action -> { doorkeeper_authorize! :follow, :write, :'write:follows' }, only: [:follow, :unfollow, :remove_from_followers]
+@@ -16,6 +17,7 @@
+   before_action :check_account_approval, except: [:index, :create]
+   before_action :check_account_confirmation, except: [:index, :create]
+   before_action :check_enabled_registrations, only: [:create]
++  before_action :require_web_registration, only: :create
+   before_action :check_accounts_limit, only: [:index]
+   before_action :check_following_self, only: [:follow]
+ 
+--- a/app/controllers/auth/registrations_controller.rb
++++ b/app/controllers/auth/registrations_controller.rb
+@@ -3,6 +3,7 @@
+ class Auth::RegistrationsController < Devise::RegistrationsController
+   include RegistrationHelper
+   include Auth::RegistrationSpamConcern
++  include Wxw::WebRegistration
+ 
+   layout :determine_layout
+ 
+@@ -28,6 +29,8 @@
+   end
+ 
+   def create
++    return require_web_registration(html: request.format.html?) if plain_registration_reason?
++
+     super
+   rescue ActiveRecord::MultiparameterAssignmentErrors => e
+     handle_multiparameter_assignment_error(e.errors)
+@@ -64,7 +67,16 @@
+ 
+   def configure_sign_up_params
+     devise_parameter_sanitizer.permit(:sign_up) do |user_params|
+-      user_params.permit({ account_attributes: [:username, :display_name], invite_request_attributes: [:text] }, :email, :password, :password_confirmation, :invite_code, :agreement, :website, :confirm_password, :date_of_birth)
++      attributes = user_params.permit(
++        { account_attributes: [:username, :display_name], registration_answers: Wxw::RegistrationQuestions::FIELDS },
++        :email, :password, :password_confirmation, :invite_code, :agreement, :website, :confirm_password, :date_of_birth
++      )
++      answers = attributes.delete(:registration_answers)
++      if answers.is_a?(ActionController::Parameters)
++        @registration_answers = Wxw::RegistrationQuestions.new(answers)
++        attributes[:invite_request_attributes] = { text: @registration_answers.to_reason }
++      end
++      attributes
+     end
+   end
+ 
+@@ -103,6 +115,14 @@
+   end
+ 
+   private
++
++  def plain_registration_reason?
++    fields = params[:user]
++    return params.key?(:reason) unless fields.is_a?(ActionController::Parameters)
++    return false unless params.key?(:reason) || fields.key?(:reason) || fields.key?(:invite_request_attributes)
++
++    sign_up_params.dig(:invite_request_attributes, :text).blank?
++  end
+ 
+   def set_invite
+     @invite = begin
+--- a/app/models/user_invite_request.rb
++++ b/app/models/user_invite_request.rb
+@@ -14,3 +14,3 @@
+ class UserInviteRequest < ApplicationRecord
+-  TEXT_SIZE_LIMIT = 420
++  TEXT_SIZE_LIMIT = 2_000
+ 
+--- a/app/views/auth/registrations/new.html.haml
++++ b/app/views/auth/registrations/new.html.haml
+@@ -61,14 +61,7 @@
+                 wrapper: :with_block_label
+ 
+   - if approved_registrations? && !@invite&.bypass_approval?
+-    .fields-group
+-      = f.simple_fields_for :invite_request, resource.invite_request || resource.build_invite_request do |invite_request_fields|
+-        = invite_request_fields.input :text,
+-                                      as: :text,
+-                                      hint: t('auth.sign_up.manual_review', domain: site_hostname),
+-                                      input_html: { maxlength: UserInviteRequest::TEXT_SIZE_LIMIT },
+-                                      required: Setting.require_invite_text,
+-                                      wrapper: :with_block_label
++    = render 'wxw_registration_questions', f: f, answers: @registration_answers || Wxw::RegistrationQuestions.new
+ 
+   = hidden_field_tag :accept, params[:accept]
+   = f.input :invite_code, as: :hidden
