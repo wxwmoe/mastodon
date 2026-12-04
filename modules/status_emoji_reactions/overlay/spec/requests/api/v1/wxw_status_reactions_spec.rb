@@ -363,6 +363,40 @@ RSpec.describe 'Status emoji reactions' do
     expect(group.fetch('wxw_reactions')).to eq(user.account_id.to_s => art, remote.id.to_s => { 'name' => '🎉' }, heart_sender.id.to_s => { 'name' => '❤️' })
   end
 
+  it 'reads the visible favourite roster before notification cleanup, including actors outside the sample' do
+    target = Fabricate(:status, account: user.account)
+    actors = Array.new(12) { |i| Fabricate(:account, domain: i.in?([0, 11]) ? 'hidden.example' : nil) }
+    notices = actors.map do |actor|
+      favourite = Favourite.create!(account: actor, status: target)
+      notification = Notification.new(account: user.account, type: :favourite, activity: favourite, from_account: actor)
+      notification.set_group_key!
+      notification.tap(&:save!)
+    end
+    user.account.block_domain!('hidden.example')
+    user.account.block!(actors[1])
+    user.account.mute!(actors[10], notifications: true)
+    user.account.mute!(actors[9], notifications: false)
+
+    endpoint = "/api/v2/notifications/#{notices.first.group_key}"
+    get endpoint, headers: headers
+    expect(response).to have_http_status(:ok)
+    visible = actors[2..9].reverse.map { |actor| actor.id.to_s }
+    expect(response.parsed_body.fetch('notification_groups').sole).to include(
+      'sample_account_ids' => visible, 'notifications_count' => visible.size, 'most_recent_notification_id' => notices[9].id,
+      'page_min_id' => notices[2].id.to_s, 'page_max_id' => notices[9].id.to_s,
+      'latest_page_notification_at' => notices[9].created_at.iso8601(3)
+    )
+    expect(response.parsed_body.fetch('accounts').pluck('id')).to match_array(visible)
+    get endpoint, params: { max_id: notices[8].id.to_s }, headers: headers
+    expect(response.parsed_body.fetch('notification_groups').sole).to include(
+      'sample_account_ids' => visible.drop(2), 'notifications_count' => 6, 'page_max_id' => notices[7].id.to_s
+    )
+    actors[2..9].each { |actor| user.account.block!(actor) }
+    get endpoint, headers: headers
+    expect(response).to have_http_status(:not_found)
+    expect(user.account.notifications.by_group_key(notices.first.group_key).count).to eq(12)
+  end
+
   it 'lists only explicit heart voters, including for the unqualified Unicode spelling, and protects private lists' do
     FavouriteService.new.call(Fabricate(:account), status)
     put named('❤️'), headers: headers
