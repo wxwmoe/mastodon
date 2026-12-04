@@ -4,7 +4,7 @@
        flash[:alert] = I18n.t('admin.custom_emojis.no_emoji_selected')
      rescue Mastodon::NotPermittedError
        flash[:alert] = I18n.t('admin.custom_emojis.not_permitted')
-+    rescue ActiveRecord::RecordInvalid => e
++    rescue ActiveRecord::RecordInvalid, Mastodon::DimensionsValidationError => e
 +      flash[:alert] = e.message
      ensure
        redirect_to admin_custom_emojis_path(filter_params)
@@ -57,6 +57,17 @@
  
      validates :header_description, length: { maximum: MAX_DESCRIPTION_LENGTH }, if: -> { local? && will_save_change_to_header_description? }
    end
+--- a/app/models/concerns/attachmentable.rb
++++ b/app/models/concerns/attachmentable.rb
+@@ -50,7 +50,7 @@ module Attachmentable
+     width, height = FastImage.size(attachment.queued_for_write[:original].path)
+     return unless width.present? && height.present?
+ 
+-    if attachment.content_type == 'image/gif' && width * height > GIF_MATRIX_LIMIT
++    if attachment.content_type == 'image/gif' && width * height > Wxw::MediaLimits.gif_matrix_limit(attachment)
+       raise Mastodon::DimensionsValidationError, "#{width}x#{height} GIF files are not supported"
+     elsif width * height > MAX_MATRIX_LIMIT
+       raise Mastodon::DimensionsValidationError, "#{width}x#{height} images are not supported"
 --- a/app/models/custom_emoji.rb
 +++ b/app/models/custom_emoji.rb
 @@ -46,7 +46,7 @@ class CustomEmoji < ApplicationRecord
